@@ -2,7 +2,7 @@
 
 An open source, self-hosted money tracker. One small binary, one SQLite file, and no telemetry.
 
-This is an early build. So far it has household logins, bank sync, file import, transactions, categories, subscriptions, bills, a forecast, budgets, goals, and reports on net worth and spending. Alerts are still to come.
+This is an early build. So far it has household logins, bank sync, file import, transactions, categories, subscriptions, bills, a forecast, budgets, goals, reports on net worth and spending, and alerts.
 
 ## Run it
 
@@ -59,6 +59,36 @@ The budget has three parts. **Fixed** is your bills and subscriptions, which Str
 
 A savings goal follows an account's balance, or the amounts you enter by hand.
 
+## Alerts
+
+Alerts tell you when you go over budget, when a large charge comes in, before a bill is due, and when a subscription changes. Choose what to hear about on the Alerts page, and add the places they go:
+
+- **Email**, through your own mail account or server. Passwords are only ever sent over an encrypted connection.
+- **ntfy**, on ntfy.sh or your own server.
+- **Webhook**, which posts JSON like this to an address you choose:
+
+```json
+{
+  "app": "straightline",
+  "event": "alerts",
+  "title": "Large charge: $640.00",
+  "text": "Roof Repair, on December 24 from Everyday Checking.",
+  "alerts": [
+    {
+      "id": 12,
+      "kind": "large",
+      "title": "Large charge: $640.00",
+      "text": "Roof Repair, on December 24 from Everyday Checking.",
+      "link": "https://money.example.com/transactions/481"
+    }
+  ]
+}
+```
+
+`event` is `test` for a test. `kind` is `over_budget`, `large`, `bill` or `change`. Links are only there if you set `STRAIGHTLINE_URL`. If something can't be reached, Straightline tries again for three days, so an alert can very rarely arrive twice.
+
+Alerts go out between 8 AM and 10 PM in the time zone set with `TZ`. They name payees, accounts and amounts, so send them only to places you trust. Addresses, tokens and passwords are encrypted with the key file.
+
 ## Settings
 
 | Variable | Default in Docker | What it is |
@@ -67,8 +97,8 @@ A savings goal follows an account's balance, or the amounts you enter by hand.
 | `STRAIGHTLINE_KEY_FILE` | `/keys/straightline.key` | The encryption key, created on first start |
 | `STRAIGHTLINE_BIND` | `0.0.0.0` | Address to listen on |
 | `STRAIGHTLINE_PORT` | `8080` | Port to listen on |
-| `STRAIGHTLINE_URL` | none | Address for invite links |
-| `TZ` | `UTC` | Time zone for dates |
+| `STRAIGHTLINE_URL` | none | Address for invite links and links in alerts |
+| `TZ` | `UTC` | Time zone for dates and alerts |
 
 ## Reset a password
 

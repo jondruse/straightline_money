@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 pub mod bank;
+pub mod inbox;
 
 use std::{collections::BTreeMap, sync::Arc};
 

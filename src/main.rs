@@ -22,7 +22,7 @@ STRAIGHTLINE_DATA_DIR   Folder for the database and backups (data)
 STRAIGHTLINE_KEY_FILE   The encryption key (keys/straightline.key)
 STRAIGHTLINE_BIND       Address to listen on (0.0.0.0)
 STRAIGHTLINE_PORT       Port to listen on (8080)
-STRAIGHTLINE_URL        Address for invite links, if your proxy changes the Host header
+STRAIGHTLINE_URL        Address for links in alerts, and in invites if your proxy changes the Host header
 ";
 
 #[tokio::main]
@@ -69,11 +69,15 @@ async fn serve(config: Config) -> Result<()> {
     let pool = app.db.clone();
     let syncer = app.syncer.clone();
     let sync = tokio::spawn(async move { syncer.run().await });
+    let alerter = app.alerter.clone();
+    let alert = tokio::spawn(async move { alerter.run().await });
     axum::serve(listener, web::router(app))
         .with_graceful_shutdown(stop_signal())
         .await?;
     sync.abort();
+    alert.abort();
     let _ = sync.await;
+    let _ = alert.await;
     // Folds the write-ahead log into the database file.
     pool.close().await;
     Ok(())

@@ -91,6 +91,11 @@ pub fn icon(name: &str, size: u8, stroke: f32) -> Icon {
         "spending" => {
             r#"<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>"#
         }
+        "bell" => {
+            r#"<path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/>"#
+        }
+        "code" => r#"<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>"#,
+        "mail" => r#"<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-10 6L2 7"/>"#,
         "calendar" => {
             r#"<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>"#
         }

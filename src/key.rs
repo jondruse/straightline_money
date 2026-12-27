@@ -13,7 +13,7 @@ const PREFIX: &str = "slk1_";
 
 const NONCE_BYTES: usize = 24;
 
-/// The key that encrypts bank connections. It has no `Debug`, so it can't be logged by accident.
+/// The key that encrypts bank connections and alert destinations. It has no `Debug`, so it can't be logged by accident.
 pub struct Key(String);
 
 impl Key {

@@ -584,6 +584,18 @@ progress.thin { height: 5px; max-width: 280px; margin: 5px 0 3px; }
 .explain dt { margin-top: 12px; font-weight: 600; }
 .explain dd { margin: 2px 0 0; color: var(--muted); }
 
+/* Alerts */
+.check-row input[type="checkbox"] { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--blue); }
+label.check-row, .check-row label { cursor: pointer; }
+.check-row .row-words > *, .row .wrap > * { white-space: normal; overflow-wrap: anywhere; }
+.check-row .row-words > label { font-weight: 500; }
+.row > small { flex: none; }
+.amount { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); white-space: nowrap; }
+.amount .in { width: 84px; height: 44px; }
+.place + .place { border-top: 1px solid var(--line); }
+.place-test { padding: 0 20px 14px; }
+.choices { display: flex; flex-wrap: wrap; gap: 8px; }
+
 @media (max-width: 1080px) {
   .number-first > aside { order: -1; }
   .two { grid-template-columns: minmax(0, 1fr); }

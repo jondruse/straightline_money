@@ -7,6 +7,7 @@
 mod account;
 mod accounts;
 mod address;
+mod alerts;
 mod assets;
 mod budget;
 mod calendar;
@@ -42,6 +43,7 @@ use crate::{
     config::Config,
     db, files, household as people,
     key::Key,
+    send::Alerter,
     simplefin::Client,
     sync::Syncer,
 };
@@ -59,6 +61,7 @@ pub struct App {
     /// Present only while nobody has a login. A new one is made at each start.
     pub setup_code: Option<String>,
     pub syncer: Arc<Syncer>,
+    pub alerter: Arc<Alerter>,
     key: Arc<Key>,
     passwords: Passwords,
     throttle: Throttle,
@@ -83,9 +86,11 @@ impl App {
         crate::recurring::refresh(&mut tx).await?;
         tx.commit().await?;
         let setup_code = (!people::has_users(&db).await?).then(auth::random_code);
+        let home = config.public_url.clone();
         Ok(Arc::new(Self {
             config,
             syncer: Arc::new(Syncer::new(db.clone(), key.clone(), client)),
+            alerter: Arc::new(Alerter::new(db.clone(), key.clone(), home)),
             db,
             setup_code,
             key,
@@ -170,6 +175,10 @@ pub fn router(app: Arc<App>) -> Router {
             post(goals::delete_entry),
         )
         .route("/goals/{id}/delete", post(goals::delete))
+        .route("/alerts", get(alerts::page).post(alerts::save))
+        .route("/alerts/new", get(alerts::new_page).post(alerts::add))
+        .route("/alerts/{id}/test", post(alerts::test))
+        .route("/alerts/{id}/delete", post(alerts::remove))
         .route("/more", get(pages::more))
         .route("/categories", get(categories::page).post(categories::add))
         .route("/categories/{id}/rename", post(categories::rename))

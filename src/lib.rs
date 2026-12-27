@@ -1,4 +1,5 @@
 pub mod accounts;
+pub mod alerts;
 pub mod auth;
 pub mod banner;
 pub mod budget;
@@ -16,6 +17,7 @@ pub mod import;
 pub mod key;
 pub mod money;
 pub mod recurring;
+pub mod send;
 pub mod simplefin;
 pub mod spending;
 pub mod sync;

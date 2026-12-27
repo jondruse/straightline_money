@@ -16,6 +16,7 @@ csv = "1.4.0"
 encoding_rs = "0.8.44"
 getrandom = "0.4.4"
 jiff = "1.1.1"
+lettre = { version = "0.11.26", default-features = false, features = ["builder", "smtp-transport", "rustls", "aws-lc-rs", "webpki-roots"] }
 rpassword = "8.0.0"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["raw_value"] }

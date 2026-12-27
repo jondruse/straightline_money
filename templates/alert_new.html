@@ -1,0 +1,29 @@
+{% extends "app.html" %}
+{% import "_field.html" as f %}
+{% block title %}Add a place for alerts{% endblock %}
+{% block at_alerts %} class="on"{% endblock %}
+{% block tab_more %} aria-current="page"{% endblock %}
+{% block main %}
+<header class="lead"><h1>Where should alerts go?</h1></header>
+<nav class="choices" aria-label="Kind">{% for (key, words) in self.kinds() %}<a class="btn{% if fields.kind == *key %} pri{% endif %}" href="/alerts/new?kind={{ key }}"{% if fields.kind == *key %} aria-current="true"{% endif %}>{{ words }}</a>{% endfor %}</nav>
+<form class="card padded list" method="post" action="/alerts/new"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><input type="hidden" name="kind" value="{{ fields.kind }}">
+  {% if fields.kind == "ntfy" %}
+  <p>ntfy sends notifications to your phone. Use ntfy.sh or your own server.</p>
+  {% call f::text("url", "Topic address", fields.url, "url", problems.url) %}{% endcall %}
+  {% call f::text("token", "Access token, if the topic needs one", "", "password", problems.secret) %}{% endcall %}
+  <p class="help">Alerts name payees and amounts. On ntfy.sh, anyone who knows the topic can read them, so choose one that’s hard to guess.</p>
+  {% else if fields.kind == "webhook" %}
+  <p>Straightline posts JSON to an address you choose, such as Home Assistant or n8n.</p>
+  {% call f::text("url", "Address", fields.url, "url", problems.url) %}{% endcall %}
+  {% else %}
+  <p>Straightline sends through your own mail account or server.</p>
+  {% call f::text("to", "Send to", fields.to, "text", problems.to) %}{% endcall %}
+  {% call f::text("from", "Send from", fields.from, "text", problems.from) %}{% endcall %}
+  <div class="pair">{% call f::text("host", "Mail server", fields.host, "text", problems.host) %}{% endcall %}{% call f::text("port", "Port", fields.port, "text", problems.port) %}{% endcall %}</div>
+  <div class="field"><label for="encryption">Encryption</label><select class="in" id="encryption" name="encryption">{% for (_, name, words) in Encryption::ALL %}<option value="{{ name }}"{% if fields.encryption == *name %} selected{% endif %}>{{ words }}</option>{% endfor %}</select></div>
+  <div class="pair">{% call f::text("username", "Username", fields.username, "text", problems.username) %}{% endcall %}{% call f::text("password", "Password", "", "password", problems.secret) %}{% endcall %}</div>
+  <p class="help">Many mail services want an app password here, not your usual one.</p>
+  {% endif %}
+  <div class="footer"><a class="btn" href="/alerts">Back</a><button class="btn pri mid">Add and send a test</button></div>
+</form>
+{% endblock %}

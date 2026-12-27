@@ -54,6 +54,8 @@ async fn private_pages_need_a_login() {
         "/subscriptions",
         "/subscriptions/new",
         "/calendar",
+        "/alerts",
+        "/alerts/new",
         "/spending",
         "/net-worth",
         "/accounts/new",

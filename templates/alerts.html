@@ -1,0 +1,37 @@
+{% extends "app.html" %}
+{% import "_problem.html" as p %}
+{% block title %}Alerts{% endblock %}
+{% block at_alerts %} class="on" aria-current="page"{% endblock %}
+{% block tab_more %} aria-current="page"{% endblock %}
+{% block main %}
+<header class="page-head"><h1>Alerts</h1></header>
+<div class="two number-first">
+  <div class="column">
+    <form class="card" method="post" action="/alerts" aria-labelledby="about"><input type="hidden" name="csrf" value="{{ shell.csrf }}">
+      <div class="card-head"><h2 id="about">What to hear about</h2></div>
+      <label class="row check-row"><input type="checkbox" name="over_budget"{% if settings.over_budget %} checked{% endif %}><span class="row-words"><span>Going over budget</span><small>Flexible spending, and what you set aside for occasional costs</small></span></label>
+      <div class="row check-row"><input type="checkbox" id="large" name="large"{% if settings.large %} checked{% endif %}><span class="row-words"><label for="large">Large charges</label><small>Except bills and subscriptions you already have</small>{% if let Some(text) = large_problem %}{% call p::problem("large-problem", text) %}{% endcall %}{% endif %}</span><label class="amount">From $<input class="in" name="large_from" type="text" inputmode="decimal" value="{{ large_from }}"{% if large_problem.is_some() %} aria-invalid="true" aria-describedby="large-problem"{% endif %}></label></div>
+      <div class="row check-row"><input type="checkbox" id="bills" name="bills"{% if settings.bills %} checked{% endif %}><span class="row-words"><label for="bills">Upcoming bills</label>{% if let Some(text) = days_problem %}{% call p::problem("days-problem", text) %}{% endcall %}{% endif %}</span><label class="amount"><input class="in" name="bills_days" type="text" inputmode="numeric" value="{{ bills_days }}"{% if days_problem.is_some() %} aria-invalid="true" aria-describedby="days-problem"{% endif %}>days before</label></div>
+      <label class="row check-row"><input type="checkbox" name="changes"{% if settings.changes %} checked{% endif %}><span class="row-words"><span>Changes in subscriptions</span><small>Price increases, yearly renewals, trials that end, and new or missed charges</small></span></label>
+      <div class="card-foot"><button class="btn">Save</button></div>
+    </form>
+    <section class="card" aria-labelledby="recent"><div class="card-head"><h2 id="recent">Recent alerts</h2></div>
+      {% for a in recent %}<a class="row" href="{{ a.path }}"><span class="tile">{{ crate::ui::icon(a.icon(), 18, 1.9) }}</span><span class="row-words wrap"><span>{{ a.title }}</span><small>{{ a.body }}</small></span><small>{{ crate::ui::ago(a.created_at) }}</small></a>{% endfor %}
+      {% if recent.is_empty() %}<p class="card-foot help">Nothing yet.</p>{% endif %}
+    </section>
+  </div>
+  <aside class="column">
+    <section class="card" aria-labelledby="where"><div class="card-head"><h2 id="where">Where they go</h2>{% if places.is_empty() %}<span class="help">Only here, until you add a place.</span>{% endif %}</div>
+      {% for d in places %}
+      <div class="place"><div class="row slim"><span class="tile">{{ crate::ui::icon(d.icon(), 18, 1.9) }}</span><span class="row-words wrap"><span>{{ d.name() }}</span><small>{{ d.label }}</small></span>
+        <form method="post" action="/alerts/{{ d.id }}/delete"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="square" aria-label="Remove {{ d.label }}">{{ crate::ui::icon("close", 18, 1.9) }}</button></form></div>
+        {% if let Some(problem) = d.problem() %}<p class="note attention inset"{% if self.was_tested(d.id) %} role="status"{% endif %}>{{ crate::ui::icon("alert", 18, 2.2) }}<span>{{ problem.words() }}{% if d.waiting > 0 %} {{ crate::ui::counted(d.waiting, "alert") }} waiting.{% endif %}</span></p>
+        {% else if self.was_tested(d.id) %}<p class="note done inset" role="status">{{ crate::ui::icon("check", 18, 2.2) }}<span>Test sent. Check that it arrived.</span></p>{% endif %}
+        <form class="place-test" method="post" action="/alerts/{{ d.id }}/test"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn">Send a test</button></form></div>
+      {% endfor %}
+      <nav class="card-foot actions" aria-label="Add a place"><span class="help">Add</span><a class="btn" href="/alerts/new?kind=email">Email</a><a class="btn" href="/alerts/new?kind=ntfy">ntfy</a><a class="btn" href="/alerts/new?kind=webhook">Webhook</a></nav>
+    </section>
+    <p class="help">Alerts go out between 8 AM and 10 PM, several together if there are more. It’s {{ time }} on your server. If that’s wrong, set <code>TZ</code>.</p>
+  </aside>
+</div>
+{% endblock %}
