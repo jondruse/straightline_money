@@ -9,7 +9,6 @@ mod accounts;
 mod address;
 mod alerts;
 mod assets;
-mod budget;
 mod calendar;
 mod categories;
 mod chart;
@@ -18,6 +17,7 @@ mod goals;
 mod household;
 mod import;
 mod pages;
+mod plan;
 mod recurring;
 mod settings;
 mod setup;
@@ -170,7 +170,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/calendar", get(calendar::page))
         .route("/calendar/link", post(calendar::renew))
         .route("/calendar/link/delete", post(calendar::turn_off))
-        .route("/budget", get(budget::page))
+        .route("/budget", get(plan::moved))
+        .route("/plan", get(plan::page).post(plan::choose))
         .route("/goals", get(goals::page).post(goals::add))
         .route("/goals/new", get(goals::new_page))
         .route("/goals/{id}", get(goals::detail).post(goals::edit))

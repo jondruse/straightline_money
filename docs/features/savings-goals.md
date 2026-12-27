@@ -19,6 +19,6 @@ If the goal has a date, the page shows how much you must save each month. After 
 
 If the goal has no date, the page estimates when you will reach the amount.
 
-## Goals and the two piles
+## Goals and the plan
 
-A goal with a date puts a daily share in the allocated pile. This keeps the money out of the amount that is left to spend. Refer to [Two piles of money](two-piles.md).
+A goal with a date adds a daily share to the savings in your plan. This keeps the money out of the amount that is safe to spend. If you type your own amount to save, the plan uses your amount. Refer to [Plan until payday](plan.md).

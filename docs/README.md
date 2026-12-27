@@ -8,7 +8,7 @@ Straightline is an open source money tracker for a household. You run it on your
 
 ## What it does
 
-- It divides your income into [two piles](features/two-piles.md): allocated and spending.
+- It makes a [plan](features/plan.md) for your income until the next payday. The plan shows what is allocated, what to save, what to pay down on cards, and what is safe to spend.
 - It finds your [recurring payments](features/recurring-payments.md), such as rent, bills and subscriptions.
 - It gets data through [bank sync](features/bank-sync.md) or from [files](features/file-import.md).
 - It shows a [calendar and a forecast](features/calendar-and-forecast.md), your [net worth](features/accounts-and-net-worth.md) and your [spending](features/spending.md).
@@ -35,8 +35,9 @@ The docs and the app use each of these words with one meaning.
 | Term | Meaning |
 | --- | --- |
 | Account | A bank account, card, loan or thing of value that Straightline knows about |
-| Allocated | The pile of money that already has a purpose before the next payday |
+| Allocated | The money for recurring payments before the next payday |
 | Balance | The amount that an account holds on a day, or the amount that you owe |
+| Card pay-down | Money that decreases the balance that a card had before the last payday |
 | Category | A name for a type of spending or income, such as Groceries |
 | Connection | The link between Straightline and a service that sends bank data |
 | Demo household | Made-up data that you can use to try the app |
@@ -47,10 +48,12 @@ The docs and the app use each of these words with one meaning.
 | Pay period | The days from one payday to the day before the next payday |
 | Payday | The day when your largest regular income arrives |
 | Payee | The name of the person or company on a transaction |
+| Plan | How the income of one pay period is divided |
 | Provider | The part of the code that gets data from one type of source |
 | Recurring payment | A payment that comes again after a regular time |
 | Rule | A text that gives a category to each payee that contains it |
-| Spending | The pile of money that you can use for all other purchases |
+| Safe to spend | The money that remains for all other purchases before the next payday |
+| Spending | All purchases that are not recurring payments |
 | Sync | To get new data from a connection |
 | Transaction | One movement of money into or out of an account |
 | Transfer | Money that moves between two accounts of the household |

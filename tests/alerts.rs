@@ -308,7 +308,10 @@ async fn bills_budgets_and_changes_are_told() {
     assert_eq!(all, [format!("City Water Utility is due on {day}")]);
     spend(db, checking, 0, 12_500, "TOY STORE").await;
     alerts::check(db, today(), Tell::Everyone).await.unwrap();
-    assert_eq!(titles(db).await[1..], ["You’ve gone over your spending"]);
+    assert_eq!(
+        titles(db).await[1..],
+        ["You’ve spent more than you planned"]
+    );
     let body = &alerts::recent(db, 1).await.unwrap()[0].body;
     assert!(body.starts_with("$125 spent of $"), "{body}");
 

@@ -109,7 +109,7 @@ struct Section {
 
 #[derive(Debug)]
 pub struct Doc {
-    /// Such as `features/two-piles`. It's also the page's address, after `/docs/`.
+    /// Such as `features/plan`. It's also the page's address, after `/docs/`.
     pub path: String,
     pub kind: Kind,
     pub title: String,

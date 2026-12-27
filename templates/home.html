@@ -14,7 +14,7 @@
 <header class="lead"><h1>You’re in, {{ me.name }}</h1><p>Bring in your money. Pick one to start, and add another later if you like.</p></header>
 {% include "_sources.html" %}
 {% else %}
-<div class="row-of-two">{% include "_piles.html" %}</div>
+<div class="row-of-two">{% include "_plan.html" %}</div>
 <div class="row-of-two">
 {% if let Some(w) = worth %}<section class="card quiet-worth light">{% call chart::worth(w) %}{% endcall %}
   {% if !uncounted.is_empty() %}<p class="help">Not counted yet, because there’s no balance: {% for (id, name) in uncounted %}{% if !loop.first %}, {% endif %}<a href="/accounts/{{ id }}">{{ name }}</a>{% endfor %}</p>{% endif %}

@@ -13,7 +13,7 @@ The report counts each purchase, from each account and card. These items are not
 - [Recurring payments](recurring-payments.md). The page shows them as one separate amount.
 - [Transfers](transactions-and-categories.md#transfers) between your accounts, which include card payments.
 
-The report uses calendar months. The [two piles](two-piles.md) use pay periods, so the two amounts can be different.
+The report uses calendar months. The [plan](plan.md) uses pay periods, so the two amounts can be different.
 
 ## Categories
 

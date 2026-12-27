@@ -8,7 +8,7 @@ keywords: transfer, mortgage, credit card, card payment
 
 ## Context
 
-A payment from checking to a card moves money between two accounts. The purchases on the card counted before. If the payment also counts, the app counts the same money two times.
+A payment from checking to a card moves money between two accounts. The purchases on the card counted before. If the payment also counts, the app counts the same money two times. But a payment can also decrease an older balance, and this money is then not available for other things.
 
 A loan is different. The app does not see the purchase that the loan paid for.
 
@@ -16,6 +16,7 @@ A loan is different. The app does not see the purchase that the loan paid for.
 
 - Two transactions that match are a transfer. They count as neither spending nor income.
 - They match if the amounts are equal, the days are not more than 5 days apart, and one description sounds like a transfer.
+- The part of a card payment that decreases an older balance is not spending. It is the card pay-down in the [plan](../features/plan.md).
 - The payment of a loan or a mortgage counts as spending.
 
 ## Alternatives

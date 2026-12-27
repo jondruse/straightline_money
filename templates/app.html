@@ -10,7 +10,7 @@
       <a href="/spending"{% block at_spending %}{% endblock %}>{{ crate::ui::icon("spending", 18, 1.9) }}Spending</a>
       <a href="/recurring"{% block at_recurring %}{% endblock %}>{{ crate::ui::icon("repeat", 18, 1.9) }}Recurring{% if shell.attention > 0 %}<span class="nav-count" aria-label="{{ crate::ui::counted(shell.attention, "thing") }} to look at">{{ shell.attention }}</span>{% endif %}</a>
       <a href="/calendar"{% block at_calendar %}{% endblock %}>{{ crate::ui::icon("calendar", 18, 1.9) }}Calendar</a>
-      <a href="/budget"{% block at_budget %}{% endblock %}>{{ crate::ui::icon("budget", 18, 1.9) }}Budget</a>
+      <a href="/plan"{% block at_plan %}{% endblock %}>{{ crate::ui::icon("budget", 18, 1.9) }}Plan</a>
       <a href="/goals"{% block at_goals %}{% endblock %}>{{ crate::ui::icon("goal", 18, 1.9) }}Goals</a>
       <a href="/settings"{% block at_settings %}{% endblock %}>{{ crate::ui::icon("settings", 18, 1.9) }}Settings</a>
       <a href="/docs"{% block at_docs %}{% endblock %}>{{ crate::ui::icon("book", 18, 1.9) }}Docs</a>
@@ -36,7 +36,7 @@
     <a href="/"{% block tab_home %}{% endblock %}>{{ crate::ui::icon("home", 22, 1.9) }}Home</a>
     <a href="/transactions"{% block tab_activity %}{% endblock %}>{{ crate::ui::icon("transfer", 22, 1.9) }}Activity</a>
     <a href="/recurring"{% block tab_recurring %}{% endblock %}>{{ crate::ui::icon("repeat", 22, 1.9) }}Recurring</a>
-    <a href="/budget"{% block tab_budget %}{% endblock %}>{{ crate::ui::icon("budget", 22, 1.9) }}Budget</a>
+    <a href="/plan"{% block tab_plan %}{% endblock %}>{{ crate::ui::icon("budget", 22, 1.9) }}Plan</a>
     <a href="/more"{% block tab_more %}{% endblock %}>{{ crate::ui::icon("more", 22, 1.9) }}More</a>
   </nav>
 </div>

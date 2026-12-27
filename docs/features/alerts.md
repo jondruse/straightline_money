@@ -10,7 +10,7 @@ Alerts tell you about events that need your attention. To set them, open **Setti
 
 | Alert | When Straightline sends it |
 | --- | --- |
-| More than your spending | You spent more than the [spending pile](two-piles.md) holds. You get one alert in each pay period. |
+| More than your plan | You spent more than your [plan](plan.md) has. You get one alert in each pay period. |
 | Large charges | A charge is equal to your limit or more. Known recurring payments and charges in other currencies do not count. |
 | Upcoming recurring payments | A payment is due soon, and its reminder is on. |
 | Changes in recurring payments | A price increases, or a charge is new or missed. A yearly renewal or the end of a trial is near. A company charges you after you cancelled. |

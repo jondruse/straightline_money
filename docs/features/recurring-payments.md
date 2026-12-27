@@ -56,5 +56,5 @@ Straightline cannot cancel a payment for you. Cancel it with the company. Then s
 
 ## Related
 
-- [Two piles of money](two-piles.md)
+- [Plan until payday](plan.md)
 - [Calendar and forecast](calendar-and-forecast.md)

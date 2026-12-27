@@ -15,7 +15,7 @@ use crate::{
     auth::User,
     household as people,
     money::Money,
-    piles::{Allocated, Period, Piles, When},
+    plan::{Allocated, Period, Plan, When},
     recurring,
     recurring::Flag,
     sync,
@@ -72,12 +72,10 @@ struct Home {
     uncounted: Vec<(i64, String)>,
     /// This month's spending next to last month's.
     spending: Option<spending::Card>,
-    /// The two piles since the last payday.
+    /// The plan since the last payday.
     now: Period,
     /// The newest day with data, if that's not today.
     old: Option<Date>,
-    /// What checking has after the allocated pile, if that's less than what is left to spend.
-    short_cash: Option<Money>,
     /// The latest price increase that nobody has dealt with.
     went_up: Option<Increase>,
 }
@@ -132,12 +130,8 @@ pub async fn home(
             _ => None,
         })
     });
-    let piles = Piles::load(&app.db, today()).await?;
-    let now = piles.now();
-    let cash = piles
-        .held()
-        .map(|held| held.saturating_sub(now.still_due()));
-    let short_cash = cash.filter(|cash| *cash < now.left());
+    let plan = Plan::load(&app.db, today()).await?;
+    let now = plan.now();
     let accounts = accounts::list(&app.db).await?;
     let uncounted = accounts.iter().filter(|a| a.balance.is_none());
     render(Home {
@@ -152,8 +146,7 @@ pub async fn home(
         accounts,
         imported,
         shell: Shell::load(&app, &headers, csrf).await?,
-        old: piles.old(),
-        short_cash: short_cash.map(|minor| now.money(minor)),
+        old: plan.old(),
         now,
         me,
         day: today(),

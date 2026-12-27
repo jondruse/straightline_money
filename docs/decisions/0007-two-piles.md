@@ -1,7 +1,7 @@
 ---
 title: Divide income into two piles
 summary: Straightline has two piles, allocated and spending, and no budget for each category.
-status: accepted
+status: superseded
 date: 2026-12-27
 keywords: budget, flex budget, left to spend, recurring, subscriptions
 ---

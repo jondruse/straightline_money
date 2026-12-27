@@ -1,0 +1,18 @@
+<section class="ink forecast" aria-labelledby="left">
+  <div class="total"><h2 class="ink-label" id="left">{% if now.left() < 0 %}Over your plan{% else %}Safe to spend{% endif %} {% if now.by_pay %}until payday{% else %}this month{% endif %}</h2><b>{{ crate::ui::whole(now.money(now.left().saturating_abs())) }}</b><span>{% if let Some(a_day) = now.a_day(day) %}About {{ crate::ui::whole(*a_day) }} a day through {{ now.end.strftime("%A, %B %-d") }}{% else %}Through {{ now.end.strftime("%A, %B %-d") }}{% endif %}</span></div>
+  {% if now.to_spend() > 0 %}<progress class="on-ink{% if now.left() < 0 %} over{% endif %}" max="{{ now.to_spend() }}" value="{{ now.total_spent().clamp(0, now.to_spend()) }}" aria-label="Spent">{{ now.money(now.total_spent()) }}</progress>{% endif %}
+  {% call al::sum(now) %}{% endcall %}
+  <div class="ink-note stack-small">
+    <p><a href="/plan">Change what to save or pay down</a></p>
+    {% if let Some(owed) = now.owed() %}{% if !now.cards.is_empty() %}<p>You owe {{ crate::ui::whole(now.money(*owed)) }} on {{ crate::ui::counted(now.cards.len(), "card") }}.</p>{% endif %}{% endif %}
+    {% call al::notes(now, old, day) %}{% endcall %}
+  </div>
+</section>
+<section class="card" aria-labelledby="allocated">
+  <div class="card-head side-by-side"><h2 id="allocated">Allocated</h2><a href="/plan">See all</a></div>
+  <div class="cost"><p><b>{{ crate::ui::whole(now.money(now.total_allocated())) }}</b></p><span class="help">{{ crate::ui::whole(now.money(now.still_due())) }} still to go out</span></div>
+  {% let open = open() %}
+  {% for a in open.iter().take(5) %}{% call al::row(a, day) %}{% endcall %}{% endfor %}
+  {% if open.len() > 5 %}<details class="rest"><summary>Show {{ open.len() - 5 }} more</summary>{% for a in open.iter().skip(5) %}{% call al::row(a, day) %}{% endcall %}{% endfor %}</details>{% endif %}
+  {% if open.is_empty() %}<p class="card-foot help">{% if now.allocated.is_empty() %}Bills, rent and other recurring payments show up here once Straightline finds them.{% else %}Everything is paid until {% if now.by_pay %}payday{% else %}the end of the month{% endif %}.{% endif %}</p>{% endif %}
+</section>

@@ -1,1 +1,15 @@
 {% macro row(a, today) %}{% if let Some(id) = a.item %}<a class="row slim" href="/recurring/{{ id }}">{% else if let Some(id) = a.goal %}<a class="row slim" href="/goals/{{ id }}">{% else %}<div class="row slim">{% endif %}<span class="look look-{{ a.look }}">{{ crate::ui::icon(a.look, 18, 2.0) }}</span><span class="row-words"><span>{{ a.name }}</span><small>{% match a.when %}{% when When::Paid %}{% if a.item.is_some() %}Paid{% else %}Moved{% endif %} {{ a.day.strftime("%b %-d") }}{% when When::Late %}Expected {{ a.day.strftime("%b %-d") }}{% when When::Due %}{% if crate::ui::same(a.day, today) %}Today{% else %}{{ a.day.strftime("%a, %b %-d") }}{% endif %}{% when When::Anytime %}This period’s share of your goal{% endmatch %}</small></span><span class="sum{% if a.is_paid() %} aside{% endif %}">{% if a.about %}~{% endif %}{{ now.money(a.minor) }}</span>{% if a.item.is_some() || a.goal.is_some() %}</a>{% else %}</div>{% endif %}{% endmacro %}
+{% macro sum(now) %}<dl class="adds-up">
+    <div><dt>Income since {{ now.start.strftime("%B %-d") }}</dt><dd>{{ now.money(now.came_in()) }}</dd></div>
+    <div><dt>Allocated{% if now.is_about() %} <small>estimate</small>{% endif %}</dt><dd>{{ now.money(-now.total_allocated()) }}</dd></div>
+    <div><dt>Saving</dt><dd>{{ now.money(-now.saving()) }}</dd></div>
+    <div><dt>Card pay-down</dt><dd>{{ now.money(-now.pay_down()) }}</dd></div>
+    <div><dt>Spent so far</dt><dd>{{ now.money(-now.total_spent()) }}</dd></div>
+    {% if now.short() > 0 %}<div><dt>Not in checking</dt><dd>{{ now.money(-now.short()) }}</dd></div>{% endif %}
+    <div class="answer"><dt>Safe to spend</dt><dd>{{ now.money(now.left()) }}</dd></div>
+  </dl>{% endmacro %}
+{% macro notes(now, old, today) %}
+    {% if now.short() > 0 %}<p>Checking has less than the plan needs, so {{ crate::ui::whole(now.money(now.short())) }} is held back. That can be from purchases before payday or an old balance.</p>{% endif %}
+    {% if !now.by_pay %}<p>No regular pay was found yet, so this goes by the month. It follows your paydays once Straightline has seen a few.</p>{% endif %}
+    {% if now.is_pay_late(today) %}{% if let Some(pay) = now.next_pay %}<p>Your pay was expected on {{ pay.strftime("%B %-d") }}. A new plan starts once it arrives.</p>{% endif %}{% endif %}
+    {% if let Some(old) = old %}<p>The newest data is from {{ old.strftime("%B %-d") }}, so anything after that is missing. <a href="/import">Import a file</a></p>{% endif %}{% endmacro %}

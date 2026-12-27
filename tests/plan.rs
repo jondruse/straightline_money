@@ -13,7 +13,7 @@ use straightline::{
     goals::{self, Details},
     import::{self, Incoming, Source, Statement},
     money::{Currency, Money},
-    piles::{Period, Piles, When},
+    plan::{self, Choice, Period, Plan, When},
     recurring,
 };
 
@@ -68,27 +68,29 @@ fn monthly(last: Date, cents: i64, payee: &str) -> Vec<(Date, i64, &str)> {
     (0..4).rev().map(|n| (day(n), cents, payee)).collect()
 }
 
-async fn load(db: &SqlitePool, today: Date) -> Piles {
+async fn load(db: &SqlitePool, today: Date) -> Plan {
     let mut conn = db.acquire().await.unwrap();
     recurring::refresh(&mut conn).await.unwrap();
     drop(conn);
-    Piles::load(db, today).await.unwrap()
+    Plan::load(db, today).await.unwrap()
 }
 
 fn find(now: &Period, name: &str) -> Vec<(Date, When, i64)> {
-    let all = now.allocated.iter().filter(|a| a.name.contains(name));
+    let all = now
+        .allocated
+        .iter()
+        .chain(&now.savings)
+        .filter(|a| a.name.contains(name));
     all.map(|a| (a.day, a.when, a.minor)).collect()
 }
 
 fn check(now: &Period) {
-    assert_eq!(
-        now.left(),
-        now.came_in() - now.total_allocated() - now.total_spent()
-    );
+    let out = now.total_allocated() + now.saving() + now.pay_down() + now.total_spent();
+    assert_eq!(now.left(), now.came_in() - out - now.short());
 }
 
 #[tokio::test]
-async fn pay_goes_into_two_piles() {
+async fn pay_is_planned_until_the_next_payday() {
     let server = Server::start().await;
     let db = &server.app.db;
     // Neither has a balance, and neither needs one.
@@ -131,8 +133,8 @@ async fn pay_goes_into_two_piles() {
         ],
     )
     .await;
-    let piles = load(db, TODAY).await;
-    let now = piles.now();
+    let plan = load(db, TODAY).await;
+    let now = plan.now();
     check(&now);
     assert!(now.by_pay);
     assert_eq!((now.start, now.end), (pay, date(2026, 12, 31)));
@@ -150,12 +152,13 @@ async fn pay_goes_into_two_piles() {
     assert_eq!(now.left(), 285_000 - 7_500 - 6_500);
     assert_eq!(now.days_left(TODAY), 6);
     assert_eq!(now.a_day(TODAY), Some(Money::usd(271_000 / 6)));
-    assert_eq!(
-        (piles.old(), piles.held()),
-        (Some(date(2026, 12, 21)), None)
-    );
+    assert_eq!((plan.old(), now.held), (Some(date(2026, 12, 21)), None));
+    // The card has no balance, but it's still known what was bought and paid.
+    let visa = &now.cards[0];
+    assert_eq!((visa.bought, visa.paid, visa.owed), (2_500, 30_000, None));
+    assert_eq!((now.paid_ahead(), now.to_pay_cards()), (27_500, 0));
 
-    let (before, earlier, later) = piles.from(Some(date(2026, 12, 4)));
+    let (before, earlier, later) = plan.from(Some(date(2026, 12, 4)));
     check(&before);
     assert_eq!(
         (before.start, before.end),
@@ -176,12 +179,12 @@ async fn the_demo_adds_up() {
     let server = Server::start().await;
     let db = &server.app.db;
     demo::fill(db, TODAY).await.unwrap();
-    let piles = load(db, TODAY).await;
-    let now = piles.now();
+    let plan = load(db, TODAY).await;
+    let now = plan.now();
     check(&now);
     assert_eq!(now.next_pay, Some(date(2027, 1, 5)));
     assert_eq!(now.came_in(), 420_000);
-    assert_eq!(piles.held(), Some(648_022));
+    assert_eq!(now.held, Some(648_022));
     assert!(now.allocated.iter().any(|a| a.name.contains("News Daily")));
     let mut days: Vec<Date> = now.allocated.iter().map(|a| a.day).collect();
     days.dedup();
@@ -194,7 +197,7 @@ async fn the_demo_adds_up() {
 }
 
 #[tokio::test]
-async fn savings_are_allocated_first() {
+async fn goals_are_saved_for_first() {
     let server = Server::start().await;
     let db = &server.app.db;
     let checking = account(db, "Checking", Kind::Checking).await;
@@ -217,8 +220,8 @@ async fn savings_are_allocated_first() {
     ] {
         goals::save(db, None, &goal).await.unwrap();
     }
-    let piles = load(db, TODAY).await;
-    let now = piles.now();
+    let plan = load(db, TODAY).await;
+    let now = plan.now();
     check(&now);
     // One payment isn't regular pay, so it's the month.
     assert!(!now.by_pay && now.next_pay.is_none());
@@ -227,7 +230,7 @@ async fn savings_are_allocated_first() {
         (date(2026, 12, 1), date(2026, 12, 31))
     );
     // The goal's own account isn't spending money.
-    assert_eq!((now.came_in(), piles.held()), (300_000, Some(100_000)));
+    assert_eq!((now.came_in(), now.held), (300_000, Some(100_000)));
     let share = |month: i64| month * 31 / 30;
     assert_eq!(find(&now, "Trip")[0].2, share(50_000));
     assert_eq!(find(&now, "Bike")[0].2, share(75_000));
@@ -241,12 +244,12 @@ async fn nothing_known_is_no_trouble() {
     let now = load(db, TODAY).await.now();
     assert_eq!((now.left(), now.a_day(TODAY)), (0, None));
     account(db, "Visa", Kind::CreditCard).await;
-    let piles = load(db, TODAY).await;
-    assert_eq!((piles.now().left(), piles.held()), (0, None));
+    let plan = load(db, TODAY).await;
+    assert_eq!((plan.now().left(), plan.now().held), (0, None));
 }
 
 #[tokio::test]
-async fn home_and_budget_show_both_piles() {
+async fn home_and_the_plan_page_agree() {
     let server = Server::start().await;
     let mut jon = server.ready().await;
     let db = &server.app.db;
@@ -259,22 +262,172 @@ async fn home_and_budget_show_both_piles() {
     save(db, checking, &[(today, -1_000, "TOY <STORE>")]).await;
     load(db, today).await;
     let home = jon.get("/").await.body;
-    assert!(home.contains("Left to spend until payday"));
+    assert!(home.contains("Safe to spend until payday"));
     assert!(home.contains("$2,950"));
-    let budget = jon.get("/budget").await.body;
-    assert!(budget.contains("Oak Internet") && budget.contains("$2,950"));
-    assert!(budget.contains("Earlier") && !budget.contains("Later</a>"));
+    let page = jon.get("/plan").await.body;
+    assert!(page.contains("Oak Internet") && page.contains("$2,950"));
+    assert!(page.contains("Earlier") && !page.contains("Later</a>"));
     for odd in ["1999-01-01", "9999-12-31", "x", ""] {
-        let page = jon.get(&format!("/budget?from={odd}")).await;
+        let page = jon.get(&format!("/plan?from={odd}")).await;
         assert_eq!(page.status, StatusCode::OK, "{odd}");
     }
     // Less in checking than the number says is worth a warning.
     balance(db, checking, today, 50_000).await;
-    assert!(jon.get("/").await.body.contains("Checking only has $500"));
+    assert!(jon.get("/").await.body.contains("$2,450 is held back"));
 
     // Old links still work, and lead nowhere else.
+    assert_eq!(jon.get("/budget").await.location(), "/plan");
     assert_eq!(jon.get("/subscriptions").await.location(), "/recurring");
     assert_eq!(jon.get("/subscriptions/7").await.location(), "/recurring/7");
     let odd = jon.get("/subscriptions/x%2F..").await;
     assert_eq!(odd.location(), "/recurring");
+}
+
+/// Pay on December 18, and a card that owed 1,000 before that.
+async fn with_a_card(db: &SqlitePool) -> (i64, i64) {
+    let checking = account(db, "Checking", Kind::Checking).await;
+    let card = account(db, "Visa", Kind::CreditCard).await;
+    let paid: Vec<(Date, i64, &str)> = (0..8)
+        .map(|n| {
+            let day = date(2026, 12, 18).saturating_sub((n * 14).days());
+            (day, 200_000, "ACH PAYROLL")
+        })
+        .collect();
+    save(db, checking, &paid).await;
+    balance(db, card, date(2026, 12, 17), -100_000).await;
+    save(db, card, &[(date(2026, 12, 20), -30_000, "A BIKE")]).await;
+    (checking, card)
+}
+
+#[tokio::test]
+async fn cards_go_down_by_what_people_choose() {
+    let server = Server::start().await;
+    let db = &server.app.db;
+    let (checking, card) = with_a_card(db).await;
+    let now = load(db, TODAY).await.now();
+    check(&now);
+    // The bike counts once. Paying for it takes nothing more.
+    assert_eq!((now.pay_down(), now.left()), (0, 170_000));
+    assert_eq!(
+        (now.older_debt(), now.owed()),
+        (Some(100_000), Some(130_000))
+    );
+    assert_eq!(now.to_pay_cards(), 30_000);
+    assert_eq!((now.most_saving(), now.most_pay_down()), (170_000, 100_000));
+
+    let choice = Choice {
+        saving: Some(20_000),
+        pay_down: 25_000,
+    };
+    plan::choose(db, now.start, now.currency, choice)
+        .await
+        .unwrap();
+    let now = load(db, TODAY).await.now();
+    check(&now);
+    assert_eq!((now.left(), now.to_pay_cards()), (125_000, 55_000));
+
+    // Paying that much changes nothing about what's safe to spend.
+    save(
+        db,
+        checking,
+        &[(date(2026, 12, 22), -55_000, "VISA PAYMENT")],
+    )
+    .await;
+    save(
+        db,
+        card,
+        &[(date(2026, 12, 23), 55_000, "PAYMENT THANK YOU")],
+    )
+    .await;
+    let plan = load(db, TODAY).await;
+    let now = plan.now();
+    check(&now);
+    assert_eq!((now.left(), now.to_pay_cards()), (125_000, 0));
+    let visa = &now.cards[0];
+    assert_eq!((visa.owed, visa.change()), (Some(75_000), Some(-25_000)));
+    let debt = plan.debt(date(2026, 12, 17));
+    assert_eq!(debt.first(), Some(&(date(2026, 12, 17), 100_000)));
+    assert_eq!(debt.last(), Some(&(TODAY, 75_000)));
+
+    // The choice goes on, but nobody pays down more than they owe.
+    let choice = Choice {
+        saving: None,
+        pay_down: 500_000,
+    };
+    plan::choose(db, now.start, now.currency, choice)
+        .await
+        .unwrap();
+    assert_eq!(load(db, TODAY).await.now().pay_down(), 100_000);
+    let (before, ..) = load(db, TODAY).await.from(Some(date(2026, 12, 4)));
+    assert_eq!(before.choice, Choice::default());
+    save(db, checking, &[(date(2027, 1, 1), 200_000, "ACH PAYROLL")]).await;
+    let next = load(db, date(2027, 1, 2)).await.now();
+    assert_eq!((next.start, next.pay_down()), (date(2027, 1, 1), 75_000));
+}
+
+#[tokio::test]
+async fn nothing_is_safe_that_checking_does_not_have() {
+    let server = Server::start().await;
+    let db = &server.app.db;
+    let (checking, _) = with_a_card(db).await;
+    balance(db, checking, TODAY, 90_000).await;
+    let now = load(db, TODAY).await.now();
+    check(&now);
+    // 300 of it still has to go to the card, for the bike.
+    assert_eq!((now.left(), now.short()), (60_000, 110_000));
+}
+
+#[tokio::test]
+async fn transfers_to_savings_elsewhere_are_savings() {
+    let server = Server::start().await;
+    let db = &server.app.db;
+    let (checking, _) = with_a_card(db).await;
+    let last = date(2026, 12, 20);
+    save(db, checking, &monthly(last, -40_000, "TRANSFER TO SAVINGS")).await;
+    let back = [(date(2026, 12, 21), 5_000, "XFER FROM SAVINGS")];
+    save(db, checking, &back).await;
+    let now = load(db, TODAY).await.now();
+    check(&now);
+    // Taking money back isn't income.
+    assert_eq!((now.came_in(), now.total_allocated()), (200_000, 0));
+    assert_eq!((now.saving(), now.saved()), (35_000, 35_000));
+    // What was moved is gone, even if the plan says less.
+    let choice = Choice {
+        saving: Some(10_000),
+        pay_down: 0,
+    };
+    plan::choose(db, now.start, now.currency, choice)
+        .await
+        .unwrap();
+    assert_eq!(load(db, TODAY).await.now().saving(), 35_000);
+}
+
+#[tokio::test]
+async fn the_form_changes_the_plan() {
+    let server = Server::start().await;
+    let mut jon = server.ready().await;
+    let db = &server.app.db;
+    let today = jiff::ZonedDateTime::now().date();
+    let checking = account(db, "Checking", Kind::Checking).await;
+    let card = account(db, "Visa", Kind::CreditCard).await;
+    let last = today.saturating_sub(10.days());
+    save(db, checking, &monthly(last, 300_000, "Paycheck")).await;
+    balance(db, card, last.saturating_sub(1.day()), -80_000).await;
+    for (saving, pay_down) in [("lots", "5"), ("5", "-5")] {
+        let fields = [("saving", saving), ("pay_down", pay_down)];
+        let page = jon.submit("/plan", "/plan", &fields).await;
+        assert_eq!(page.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(page.body.contains("Enter an amount, such as 200."));
+    }
+    let fields = [("saving", "$250"), ("pay_down", "300.50")];
+    let saved = jon.submit("/plan", "/plan", &fields).await;
+    assert_eq!(saved.location(), "/plan");
+    let page = jon.get("/plan").await.body;
+    assert!(page.contains("$2,449.50") && page.contains("Pay $300.50 to your cards"));
+    assert!(jon.get("/").await.body.contains("$2,449.50"));
+    // Empty goes back to what transfers and goals come to.
+    let fields = [("saving", ""), ("pay_down", "")];
+    jon.submit("/plan", "/plan", &fields).await.location();
+    let now = load(db, today).await.now();
+    assert_eq!((now.choice, now.left()), (Choice::default(), 300_000));
 }

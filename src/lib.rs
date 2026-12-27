@@ -18,7 +18,7 @@ pub mod key;
 pub mod money;
 pub mod months;
 pub mod nightly;
-pub mod piles;
+pub mod plan;
 pub mod recurring;
 pub mod send;
 pub mod simplefin;

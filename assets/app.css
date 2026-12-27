@@ -578,6 +578,8 @@ form:has(#account option:not([value=""]):checked) .by-hand { display: none; }
 .adds-up .answer dt { color: #fff; font-weight: 600; }
 .stack-small { display: flex; flex-direction: column; gap: 8px; }
 .stack-small:not(:has(p)) { display: none; }
+.with-help { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.row-words.end { flex: 0 0 auto; text-align: right; }
 .ink-note a { color: #fff; text-decoration: underline; }
 .ask { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .ask label { flex: 1 1 100%; font-size: 14px; color: #d4dbf2; }

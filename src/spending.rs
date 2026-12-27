@@ -17,7 +17,7 @@ struct Row {
     /// What was spent, or what came in.
     minor: i64,
     comes_in: bool,
-    /// Whether it's a recurring payment, which isn't part of the spending pile.
+    /// Whether it's a recurring payment, which plans count as allocated.
     recurring: bool,
 }
 

@@ -344,7 +344,7 @@ fn a_search_finds_what_people_ask_for() {
         ("backup", "features/backups"),
         ("how do I restore a backup", "guides/back-up-and-restore"),
         ("subscriptions", "features/recurring-payments"),
-        ("left to spend", "features/two-piles"),
+        ("left to spend", "features/plan"),
         ("csv", "features/file-import"),
         ("forgot password", "guides/reset-a-password"),
         ("simplefin token", "guides/connect-a-bank"),

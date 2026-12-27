@@ -1,8 +1,9 @@
-//! The two piles that income goes into: what is allocated, and what is there to spend.
+//! The plan for each pay period: how much of the income is allocated, how much to save, how
+//! much to pay down on credit cards, and what is safe to spend until the next payday.
 //!
-//! They start over on every payday. The spending pile is the income since then, minus what is
-//! allocated until the next payday: bills, rent, subscriptions and planned savings. Every other
-//! purchase counts down from it.
+//! It works without anyone sorting transactions. Purchases count on the day they're made, also
+//! on a card. So paying a card takes nothing away, except what people plan to pay on top of
+//! this period's purchases, because only that lowers the balance.
 
 use anyhow::Result;
 use jiff::{ToSpan, civil::Date};
@@ -18,6 +19,7 @@ use crate::{
     months,
     recurring::{self, Item, State},
     transactions::FLOW,
+    worth,
 };
 
 /// How far to look for the next payday.
@@ -37,7 +39,7 @@ pub enum When {
     Anytime,
 }
 
-/// One thing in the allocated pile.
+/// One thing that income goes to, other than purchases.
 #[derive(Clone, Debug)]
 pub struct Allocated {
     /// Its ID, if it's a recurring payment.
@@ -59,6 +61,45 @@ impl Allocated {
     }
 }
 
+/// A credit card in one period. What is owed is positive.
+#[derive(Clone, Debug)]
+pub struct Card {
+    pub id: i64,
+    pub name: String,
+    /// Before the period started. Nothing if the card has no balance.
+    pub before: Option<i64>,
+    /// Now, or at the end of a period that is over.
+    pub owed: Option<i64>,
+    /// Purchases minus refunds, with recurring payments.
+    pub bought: i64,
+    pub paid: i64,
+}
+
+impl Card {
+    /// The purchases that aren't paid yet.
+    fn unpaid(&self) -> i64 {
+        self.bought.saturating_sub(self.paid).max(0)
+    }
+
+    /// What was paid on top of the purchases.
+    fn ahead(&self) -> i64 {
+        self.paid.saturating_sub(self.bought).max(0)
+    }
+
+    /// How much more is owed than before.
+    pub fn change(&self) -> Option<i64> {
+        Some(self.owed?.saturating_sub(self.before?))
+    }
+}
+
+/// What people chose.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Choice {
+    /// Nothing means what regular transfers and goals come to.
+    pub saving: Option<i64>,
+    pub pay_down: i64,
+}
+
 /// From one payday until the day before the next.
 pub struct Period {
     pub currency: Currency,
@@ -71,9 +112,15 @@ pub struct Period {
     pub next_pay: Option<Date>,
     /// What came in: the day, the payee, and how much.
     pub income: Vec<(Date, String, i64)>,
-    /// By day, with savings without a day last.
+    /// Recurring payments by day, whatever pays for them.
     pub allocated: Vec<Allocated>,
-    /// What was spent from the other pile, by category, the largest first.
+    /// Transfers to savings by day, then goals.
+    pub savings: Vec<Allocated>,
+    pub cards: Vec<Card>,
+    pub choice: Choice,
+    /// What the accounts hold, if all of them say so and the period isn't over.
+    pub held: Option<i64>,
+    /// All other purchases by category, the largest first.
     pub spent: Vec<(Option<Category>, i64)>,
 }
 
@@ -93,7 +140,7 @@ impl Period {
         all.fold(0, |sum, a| sum.saturating_add(a.minor))
     }
 
-    /// The part of the allocated pile that hasn't gone out yet.
+    /// The part of it that hasn't gone out yet.
     pub fn still_due(&self) -> i64 {
         let open = self.allocated.iter().filter(|a| !a.is_paid());
         open.fold(0, |sum, a| sum.saturating_add(a.minor))
@@ -101,21 +148,121 @@ impl Period {
 
     /// Whether some of the allocated amounts are estimates.
     pub fn is_about(&self) -> bool {
-        self.allocated.iter().any(|a| a.about)
+        let is_auto = self.choice.saving.is_none();
+        let savings = self.savings.iter().filter(|_| is_auto);
+        self.allocated.iter().chain(savings).any(|a| a.about)
     }
 
-    /// The whole spending pile, before anything was spent.
+    /// What already went to savings, minus what came back.
+    pub fn saved(&self) -> i64 {
+        let paid = self.savings.iter().filter(|a| a.is_paid());
+        paid.fold(0, |sum, a| sum.saturating_add(a.minor))
+    }
+
+    /// What regular transfers and goals come to.
+    pub fn usual_saving(&self) -> i64 {
+        let all = self.savings.iter();
+        all.fold(0, |sum, a| sum.saturating_add(a.minor))
+    }
+
+    /// What goes to savings. What was moved is gone, even if that's more than the plan.
+    pub fn saving(&self) -> i64 {
+        let chosen = self.choice.saving.map(|minor| minor.max(self.saved()));
+        chosen.unwrap_or_else(|| self.usual_saving())
+    }
+
+    /// What the cards owed before the period. Nothing if one of them has no balance.
+    pub fn older_debt(&self) -> Option<i64> {
+        let all = self.cards.iter().map(|c| c.before);
+        all.sum::<Option<i64>>()
+    }
+
+    /// What the cards owe now.
+    pub fn owed(&self) -> Option<i64> {
+        self.cards.iter().map(|c| c.owed).sum()
+    }
+
+    /// What to pay on top of this period's purchases. Never more than there is to pay.
+    pub fn pay_down(&self) -> i64 {
+        match self.older_debt() {
+            _ if self.cards.is_empty() => 0,
+            Some(debt) => self.choice.pay_down.min(debt.max(0)),
+            None => self.choice.pay_down,
+        }
+    }
+
+    pub fn bought_on_cards(&self) -> i64 {
+        let all = self.cards.iter();
+        all.fold(0, |sum, c| sum.saturating_add(c.bought))
+    }
+
+    pub fn paid_to_cards(&self) -> i64 {
+        let all = self.cards.iter();
+        all.fold(0, |sum, c| sum.saturating_add(c.paid))
+    }
+
+    /// What was paid on top of this period's purchases already.
+    pub fn paid_ahead(&self) -> i64 {
+        let all = self.cards.iter();
+        all.fold(0, |sum, c| sum.saturating_add(c.ahead()))
+    }
+
+    /// What still has to go to the cards: this period's purchases, and the rest of the pay-down.
+    pub fn to_pay_cards(&self) -> i64 {
+        let unpaid = self.cards.iter();
+        let unpaid = unpaid.fold(0_i64, |sum, c| sum.saturating_add(c.unpaid()));
+        let rest = self.pay_down().saturating_sub(self.paid_ahead()).max(0);
+        unpaid.saturating_add(rest)
+    }
+
+    /// What there is for all other purchases, before the first one.
     pub fn to_spend(&self) -> i64 {
-        self.came_in().saturating_sub(self.total_allocated())
+        self.came_in()
+            .saturating_sub(self.total_allocated())
+            .saturating_sub(self.saving())
+            .saturating_sub(self.pay_down())
+    }
+
+    /// What is left of that.
+    pub fn planned_left(&self) -> i64 {
+        self.to_spend().saturating_sub(self.total_spent())
+    }
+
+    /// What the accounts have left after everything that still has to go out.
+    fn cash_left(&self) -> Option<i64> {
+        let saving = self.saving().saturating_sub(self.saved()).max(0);
+        Some(
+            self.held?
+                .saturating_sub(self.still_due())
+                .saturating_sub(saving)
+                .saturating_sub(self.to_pay_cards()),
+        )
+    }
+
+    /// How much less the accounts have than the plan says is left.
+    pub fn short(&self) -> i64 {
+        let cash = self.cash_left().unwrap_or(i64::MAX);
+        self.planned_left().saturating_sub(cash).max(0)
+    }
+
+    /// What is safe to spend until the next payday.
+    pub fn left(&self) -> i64 {
+        self.planned_left().saturating_sub(self.short())
+    }
+
+    /// The most that could go to savings without spending less than nothing.
+    pub fn most_saving(&self) -> i64 {
+        self.saving().saturating_add(self.left()).max(0)
+    }
+
+    pub fn most_pay_down(&self) -> i64 {
+        let most = self.pay_down().saturating_add(self.left()).max(0);
+        self.older_debt().map_or(most, |debt| most.min(debt.max(0)))
     }
 
     pub fn total_spent(&self) -> i64 {
         let all = self.spent.iter();
         all.fold(0, |sum, (_, minor)| sum.saturating_add(*minor))
-    }
-
-    pub fn left(&self) -> i64 {
-        self.to_spend().saturating_sub(self.total_spent())
     }
 
     /// The days that are left, with today.
@@ -145,14 +292,26 @@ struct Row {
     minor: i64,
 }
 
-/// Everything the piles are made of. One load answers for any period.
-pub struct Piles {
+/// A day of one card.
+struct CardRow {
+    day: Date,
+    account: i64,
+    bought: i64,
+    paid: i64,
+}
+
+/// Everything that plans are made of. One load answers for any period.
+pub struct Plan {
     pub currency: Currency,
     today: Date,
     rows: Vec<Row>,
     items: Vec<Item>,
     goals: Vec<Goal>,
     categories: Vec<Category>,
+    cards: Vec<(worth::Account, String)>,
+    card_rows: Vec<CardRow>,
+    /// By the day they start on.
+    choices: Vec<(Date, Choice)>,
     /// The accounts that income goes into and is spent from.
     counted: Vec<Account>,
     /// The goals whose account gets regular transfers.
@@ -163,7 +322,7 @@ pub struct Piles {
     starts: Vec<Date>,
 }
 
-impl Piles {
+impl Plan {
     pub async fn load(db: &SqlitePool, today: Date) -> Result<Self> {
         let currency = accounts::main_currency(db).await?;
         let mut items = recurring::load(db).await?;
@@ -209,7 +368,19 @@ impl Piles {
                 months
             };
         }
+        let mut cards = Vec::new();
+        let names = accounts::list(db).await?;
+        for card in worth::load(db).await? {
+            let name = names.iter().find(|a| a.id == card.id);
+            let counts = card.tracked && card.currency == currency;
+            if let Some(name) = name.filter(|_| counts && card.kind == Kind::CreditCard) {
+                cards.push((card, name.name.clone()));
+            }
+        }
         Ok(Self {
+            cards,
+            card_rows: card_rows(db, currency).await?,
+            choices: choices(db, currency).await?,
             currency,
             today,
             rows,
@@ -248,7 +419,7 @@ impl Piles {
     }
 
     /// What the accounts hold, if all of them say so.
-    pub fn held(&self) -> Option<i64> {
+    fn held(&self) -> Option<i64> {
         let knows = !self.counted.is_empty() && self.counted.iter().all(|a| a.has_balance);
         let all = self.counted.iter();
         knows.then(|| all.fold(0_i64, |sum, a| sum.saturating_add(a.opening)))
@@ -269,10 +440,11 @@ impl Piles {
             rows.filter(move |r| (start..=end).contains(&r.day))
         };
         let is_counted = |r: &&Row| self.counted.iter().any(|a| a.id == r.account);
-        let income = mine().filter(|r| r.comes_in).filter(is_counted);
+        let income = mine().filter(|r| r.comes_in && !r.is_saving());
+        let income = income.filter(is_counted);
         let mut spent: Vec<(Option<Category>, i64)> = Vec::new();
         let is_item = |r: &Row| self.items.iter().any(|i| Some(i.id) == r.item);
-        for row in mine().filter(|r| !r.comes_in && !is_item(r)) {
+        for row in mine().filter(|r| !r.comes_in && !is_item(r) && !r.is_saving()) {
             let same = |c: &Option<Category>| c.as_ref().map(|c| c.id) == row.category;
             match spent.iter_mut().find(|(c, _)| same(c)) {
                 Some((_, sum)) => *sum = sum.saturating_sub(row.minor),
@@ -285,12 +457,29 @@ impl Piles {
         }
         spent.retain(|(_, minor)| *minor != 0);
         spent.sort_by_key(|(_, minor)| minor.saturating_neg());
-        let mut allocated = self.payments(start, end, is_now);
-        allocated.extend(self.transfers(start, end, is_now));
-        allocated.sort_by(|a, b| (a.day, &a.name).cmp(&(b.day, &b.name)));
+        let by_day = |a: &Allocated, b: &Allocated| (a.day, &a.name).cmp(&(b.day, &b.name));
+        let payments = self.payments(start, end, is_now).into_iter();
+        // A transfer to savings at another bank looks like any other recurring payment.
+        let (mut savings, mut allocated): (Vec<_>, Vec<_>) =
+            payments.partition(|a| sounds_like_saving(&a.name));
+        allocated.sort_by(by_day);
+        savings.extend(self.transfers(start, end, is_now));
+        let once = mine().filter(|r| !is_item(r) && r.is_saving());
+        savings.extend(once.filter(is_counted).map(|r| Allocated {
+            item: None,
+            goal: None,
+            name: categories::payee_stem(&r.payee),
+            look: "transfer".into(),
+            day: r.day,
+            when: When::Paid,
+            minor: r.minor.saturating_neg(),
+            about: false,
+        }));
+        savings.sort_by(by_day);
         if is_now {
-            allocated.extend(self.shares(start, end));
+            savings.extend(self.shares(start, end));
         }
+        let choice = self.choices.iter().rev().find(|(day, _)| *day <= start);
         Period {
             currency: self.currency,
             start,
@@ -301,8 +490,49 @@ impl Piles {
                 .map(|r| (r.day, categories::payee_stem(&r.payee), r.minor))
                 .collect(),
             allocated,
+            savings,
+            cards: self.cards_in(start, end.min(self.today)),
+            choice: choice.map(|(_, c)| *c).unwrap_or_default(),
+            held: self.held().filter(|_| is_now),
             spent,
         }
+    }
+
+    fn cards_in(&self, start: Date, end: Date) -> Vec<Card> {
+        let all = self.cards.iter().map(|(card, name)| {
+            let owed = |day| card.on(day).map(i64::saturating_neg);
+            let mine = || {
+                let rows = self.card_rows.iter().filter(|r| r.account == card.id);
+                rows.filter(|r| (start..=end).contains(&r.day))
+            };
+            Card {
+                id: card.id,
+                name: name.clone(),
+                before: owed(start.saturating_sub(1.day())),
+                owed: owed(end),
+                bought: mine().fold(0, |sum, r| sum.saturating_add(r.bought)),
+                paid: mine().fold(0, |sum, r| sum.saturating_add(r.paid)),
+            }
+        });
+        all.collect()
+    }
+
+    /// What the cards owed together on some days until today. Cards without a balance are
+    /// left out, and nothing comes back if there are no others.
+    pub fn debt(&self, from: Date) -> Vec<(Date, i64)> {
+        let known = || self.cards.iter().filter_map(|(card, _)| card.since());
+        let Some(since) = known().min() else {
+            return Vec::new();
+        };
+        let from = from.max(since).min(self.today);
+        let owed = |day| {
+            let all = self.cards.iter().filter_map(|(card, _)| card.on(day));
+            all.fold(0_i64, i64::saturating_sub)
+        };
+        (0..=days_between(from, self.today))
+            .map(|n| from.saturating_add(n.days()))
+            .map(|day| (day, owed(day)))
+            .collect()
     }
 
     /// Recurring payments, whichever account or card pays them.
@@ -391,6 +621,83 @@ impl Piles {
     }
 }
 
+impl Row {
+    /// Whether it goes to or comes from savings that Straightline can't see. A person who
+    /// gave incoming money a category knows better.
+    fn is_saving(&self) -> bool {
+        (!self.comes_in || self.category.is_none()) && sounds_like_saving(&self.payee)
+    }
+}
+
+/// "Transfer to savings", but not "Save Mart".
+fn sounds_like_saving(payee: &str) -> bool {
+    let text = payee.to_lowercase();
+    let mut words = text.split(|c: char| !c.is_alphanumeric());
+    let moves = ["transfer", "xfer", "trnsfr"]
+        .iter()
+        .any(|w| text.contains(w));
+    moves && words.any(|w| matches!(w, "sav" | "saving" | "savings" | "saver"))
+}
+
+/// Saves what people chose for a period. It holds for later ones until they choose again.
+pub async fn choose(
+    db: &SqlitePool,
+    start: Date,
+    currency: Currency,
+    choice: Choice,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO plans (start_day, currency, saving, pay_down) VALUES (?, ?, ?, ?)
+         ON CONFLICT (start_day) DO UPDATE SET currency = excluded.currency,
+             saving = excluded.saving, pay_down = excluded.pay_down",
+    )
+    .bind(start.to_string())
+    .bind(currency.code())
+    .bind(choice.saving)
+    .bind(choice.pay_down)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+async fn choices(db: &SqlitePool, currency: Currency) -> Result<Vec<(Date, Choice)>> {
+    let rows: Vec<(String, Option<i64>, i64)> = sqlx::query_as(
+        "SELECT start_day, saving, pay_down FROM plans WHERE currency = ? ORDER BY start_day",
+    )
+    .bind(currency.code())
+    .fetch_all(db)
+    .await?;
+    let read =
+        |(day, saving, pay_down): (String, _, _)| Ok((day.parse()?, Choice { saving, pay_down }));
+    rows.into_iter().map(read).collect()
+}
+
+/// What was bought with cards and paid to them. Anything that isn't a purchase or a refund
+/// with a category is a payment.
+async fn card_rows(db: &SqlitePool, currency: Currency) -> Result<Vec<CardRow>> {
+    let mut query = QueryBuilder::<Sqlite>::new("SELECT t.day, t.account_id, COALESCE(");
+    query.push(FLOW).push(
+        " = 'out', 0) AS bought, SUM(t.amount)
+         FROM transactions t JOIN accounts a ON a.id = t.account_id
+         LEFT JOIN categories c ON c.id = t.category_id
+         WHERE a.tracked = 1 AND a.kind = 'credit_card' AND t.gone_at IS NULL
+             AND t.currency = ",
+    );
+    query
+        .push_bind(currency.code().to_owned())
+        .push(" GROUP BY t.day, t.account_id, bought ORDER BY t.day");
+    let found: Vec<(String, i64, bool, i64)> = query.build_query_as().fetch_all(db).await?;
+    let read = |(day, account, is_bought, minor): (String, i64, bool, i64)| {
+        Ok(CardRow {
+            day: day.parse()?,
+            account,
+            bought: if is_bought { minor.saturating_neg() } else { 0 },
+            paid: if is_bought { 0 } else { minor },
+        })
+    };
+    found.into_iter().map(read).collect()
+}
+
 async fn rows(db: &SqlitePool, currency: Currency) -> Result<Vec<Row>> {
     let mut query = QueryBuilder::<Sqlite>::new("SELECT t.day, t.account_id, ");
     query.push(FLOW).push(
@@ -446,4 +753,24 @@ fn paydays(counted: &[Account], today: Date) -> (Vec<Date>, Option<Date>) {
     days.sort();
     days.dedup();
     (days, next_of(main))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn savings_are_known_by_name() {
+        for yes in ["TRANSFER TO SAVINGS", "Online Xfer to SAV 0042"] {
+            assert!(sounds_like_saving(yes), "{yes}");
+        }
+        for no in [
+            "SAVE MART",
+            "SAVINGS WAREHOUSE",
+            "WIRE TRANSFER FEE",
+            "Savannah Transfer",
+        ] {
+            assert!(!sounds_like_saving(no), "{no}");
+        }
+    }
 }

@@ -10,7 +10,7 @@ use crate::{
     accounts,
     money::Money,
     now,
-    piles::{Period, Piles},
+    plan::{Period, Plan},
     recurring::{self, Flag, Item, Kind},
     transactions::FLOW,
     ui,
@@ -108,7 +108,7 @@ pub async fn check(db: &SqlitePool, today: Date, tell: Tell) -> Result<usize> {
     let settings = settings(db).await?;
     let mut found = Vec::new();
     if settings.over_budget {
-        over_budget(&Piles::load(db, today).await?.now(), today, &mut found);
+        over_budget(&Plan::load(db, today).await?.now(), today, &mut found);
     }
     if settings.large {
         large(db, today, settings.large_from, &mut found).await?;
@@ -164,7 +164,7 @@ fn on(day: Date) -> String {
 }
 
 fn over_budget(now: &Period, today: Date, found: &mut Vec<Found>) {
-    if now.came_in() <= 0 || now.total_spent() <= 0 || now.left() >= 0 {
+    if now.came_in() <= 0 || now.total_spent() <= 0 || now.planned_left() >= 0 {
         return;
     }
     let words = |minor: i64| ui::whole(now.money(minor));
@@ -172,7 +172,7 @@ fn over_budget(now: &Period, today: Date, found: &mut Vec<Found>) {
         // Once in each period.
         key: format!("spent:{}", now.start),
         kind: "over_budget",
-        title: "You’ve gone over your spending".into(),
+        title: "You’ve spent more than you planned".into(),
         body: format!(
             "{} spent of {} since {}, with {} until {}.",
             words(now.total_spent()),
@@ -185,7 +185,7 @@ fn over_budget(now: &Period, today: Date, found: &mut Vec<Found>) {
                 "the month ends"
             },
         ),
-        path: "/budget".into(),
+        path: "/plan".into(),
     });
 }
 
