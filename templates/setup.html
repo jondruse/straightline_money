@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% macro mark(number, name, icon, step, note) %}
+<li{% if number == step %} aria-current="step"{% endif %} class="{% if number < step %}done{% else if number == step %}now{% endif %}">
+  <span class="dot">{% if number < step %}{{ crate::ui::icon("check", 16, 2.6) }}{% else %}{{ crate::ui::icon(icon, 16, 2.0) }}{% endif %}</span>
+  <span class="step-words"><span>{{ name }}</span>{% if number <= step %}<small>{{ note }}</small>{% endif %}</span>
+</li>
+{% endmacro %}
+{% block body %}
+<div class="app ob">
+  <aside class="side">
+    {% include "_logo.html" %}
+    <ol class="steps" aria-label="Setup steps">
+      {% call mark(1u8, "Your login", "user", step, me.name) %}{% endcall %}
+      {% if step > 2 %}{% call mark(2u8, "Your server", "server", step, "Checked") %}{% endcall %}
+      {% else %}{% call mark(2u8, "Your server", "server", step, "4 things to check") %}{% endcall %}{% endif %}
+      {% call mark(3u8, "Household", "users", step, "Invite others") %}{% endcall %}
+    </ol>
+    <div class="side-note">{{ crate::ui::icon("lock", 16, 2.0) }}<span>Straightline keeps your data on this server. No telemetry.</span></div>
+  </aside>
+  <main class="content setup">
+    <div class="phone-bar">{% include "_logo.html" %}<span class="help">Step {{ step }} of 3</span></div>
+    {% block main %}{% endblock %}
+  </main>
+</div>
+{% endblock %}

@@ -1,0 +1,27 @@
+{% extends "front.html" %}
+{% import "_problem.html" as p %}
+{% block title %}Sign in{% endblock %}
+{% block form %}
+<header>
+  <h1>Welcome back</h1>
+  <p>Sign in to your household.</p>
+</header>
+<form method="post" action="/sign-in" class="stack">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if let Some(text) = problem %}<div role="alert">{% call p::problem("problem", text) %}{% endcall %}</div>{% endif %}
+  <div class="field">
+    <label for="username">Username</label>
+    <input class="in" id="username" name="username" type="text" value="{{ username }}" required maxlength="32"
+      autocomplete="username" autocapitalize="none" spellcheck="false"{% if username.is_empty() %} autofocus{% endif %}>
+  </div>
+  <div class="field">
+    <label for="password">Password</label>
+    <div class="within">
+      <input class="in with-eye" id="password" name="password" type="password" required autocomplete="current-password"{% if !username.is_empty() %} autofocus{% endif %}>
+      <button type="button" class="eye" data-reveal="password" aria-label="Show password" hidden>{{ crate::ui::icon("eye", 19, 1.9) }}</button>
+    </div>
+  </div>
+  <button class="btn pri big">Sign in{{ crate::ui::icon("arrow", 18, 2.2) }}</button>
+</form>
+<p class="help">Forgot your password? Reset it on the server with <code>straightline reset-password</code>.</p>
+{% endblock %}

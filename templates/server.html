@@ -1,0 +1,61 @@
+{% extends "setup.html" %}
+{% block title %}Your server{% endblock %}
+{% macro ready(icon, name, note) %}
+<div class="row tall">
+  <span class="tile">{{ crate::ui::icon(icon, 20, 2.0) }}</span>
+  <span class="row-words"><span>{{ name }}</span><small>{{ note }}</small></span>
+  <span class="badge good">{{ crate::ui::icon("check", 13, 2.5) }}Ready</span>
+</div>
+{% endmacro %}
+{% macro line(icon, name) %}
+<div class="line">{{ crate::ui::icon(icon, 18, 1.9) }}<span>{{ name }}</span><strong class="ok">Ready</strong></div>
+{% endmacro %}
+{% block main %}
+<header class="lead">
+  <h1>Your server is running</h1>
+  <p>One thing is worth doing before your bank data arrives.</p>
+</header>
+<div class="two server-check">
+  <div class="column">
+    <section class="card padded">
+      <div class="key-head">
+        <span class="tile strong">{{ crate::ui::icon("key", 22, 2.0) }}</span>
+        <span class="key-words">
+          <h2>Save a copy of your key</h2>
+          <span>This key is how your bank connection is kept secure. Save it somewhere safe, like a password manager. Backups don’t include it, and you’ll only see it here once.</span>
+        </span>
+        <span class="badge good if-saved">{{ crate::ui::icon("check", 13, 2.5) }}Saved</span>
+        <span class="badge warn if-unsaved">{{ crate::ui::icon("alert", 13, 2.5) }}To do</span>
+      </div>
+      <div class="key"><code id="key">{{ key }}</code><button type="button" data-copy="key" hidden>{{ crate::ui::icon("copy", 16, 1.9) }}<span aria-live="polite">Copy</span></button></div>
+      <label class="switch"><input class="sw" type="checkbox" id="saved" autocomplete="off">I’ve saved it somewhere safe</label>
+    </section>
+    <section class="card">
+      {% call ready("database", "Database", database) %}{% endcall %}
+      <div class="row tall">
+        <span class="tile">{{ crate::ui::icon("archive", 20, 2.0) }}</span>
+        <span class="row-words"><span>Backups</span><small>{{ backups }}, before every update that changes the database</small></span>
+        <span class="badge good">{{ crate::ui::icon("check", 13, 2.5) }}Ready</span>
+      </div>
+      {% call ready("shield", "Privacy", "No telemetry. It only calls the services you set up") %}{% endcall %}
+    </section>
+  </div>
+  <aside class="column">
+    <section class="ink padded" aria-live="polite">
+      <div><span class="ink-label">Your server, {{ host }}</span><span class="ink-head if-saved">All set</span><span class="ink-head if-unsaved">3 of 4 ready</span></div>
+      <div class="bars" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="key-bar"></i></div>
+      <div class="lines">
+        {% call line("database", "Database") %}{% endcall %}
+        {% call line("archive", "Backups") %}{% endcall %}
+        {% call line("shield", "Privacy") %}{% endcall %}
+        <div class="line">{{ crate::ui::icon("key", 18, 1.9) }}<span>Key copy</span><strong class="ok if-saved">Saved</strong><strong class="todo if-unsaved">To do</strong></div>
+      </div>
+    </section>
+    <p class="aside-note">You can carry on without saving it. The key stays on your server, in {{ key_file }}.</p>
+  </aside>
+</div>
+<form method="post" action="/setup/server" class="footer end">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button class="btn pri mid">Continue{{ crate::ui::icon("arrow", 18, 2.2) }}</button>
+</form>
+{% endblock %}

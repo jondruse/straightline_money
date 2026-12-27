@@ -1,0 +1,99 @@
+<header class="lead">
+  {% if view.in_setup %}<h1>Who else is in your household?</h1>{% else %}<h1>Your household</h1>{% endif %}
+  <p>Everyone gets their own login, sees every account and can change everything.</p>
+</header>
+<div class="two">
+  <div class="column">
+    <section class="card" aria-label="People">
+      {% for person in view.people %}
+      <div class="row tall">
+        <span class="avatar av-{{ loop.index0 % 6 }}" aria-hidden="true">{{ crate::ui::initial(person.name) }}</span>
+        <span class="row-words"><span>{{ person.name }}</span><small>{% if person.id == view.me.id %}That’s you{% else %}{{ person.username }}{% endif %}</small></span>
+        <span class="badge good">{{ crate::ui::icon("check", 13, 2.5) }}Joined</span>
+      </div>
+      {% endfor %}
+      {% for invite in view.invites %}
+      <a class="row tall" href="{{ view.base }}?invite={{ invite.id }}"{% if let Some(s) = view.selected %}{% if s.invite.id == invite.id %} aria-current="true"{% endif %}{% endif %}>
+        <span class="avatar av-{{ (view.people.len() + loop.index0) % 6 }}" aria-hidden="true">{{ crate::ui::initial(invite.name) }}</span>
+        <span class="row-words"><span>{{ invite.name }}</span><small>{% if invite.expired() %}Link expired {{ invite.expires_on() }}{% else %}Link expires {{ invite.expires_on() }}{% endif %}</small></span>
+        {% if invite.expired() %}<span class="badge warn">{{ crate::ui::icon("alert", 13, 2.5) }}Expired</span>
+        {% else %}<span class="badge info">{{ crate::ui::icon("history", 13, 2.5) }}Invited</span>{% endif %}
+      </a>
+      {% endfor %}
+      {% if !view.show_form %}
+      <a class="row-add" href="{{ view.base }}?new=">
+        <span>{{ crate::ui::icon("user-plus", 20, 2.1) }}</span>Invite someone{% if !view.invites.is_empty() %} else{% endif %}
+      </a>
+      {% endif %}
+    </section>
+    {% if view.show_form %}
+    <section class="card padded">
+      <form method="post" action="/household/invites" class="invite-form">
+        <input type="hidden" name="csrf" value="{{ view.csrf }}">
+        {% if view.in_setup %}<input type="hidden" name="in_setup" value="yes">{% endif %}
+        <label for="invite-name">Who are you inviting?</label>
+        <span class="help" id="invite-help">Just their name. They pick their own username and password.</span>
+        <div class="link-row">
+          <input class="in" id="invite-name" name="name" type="text" value="{{ view.name }}" required maxlength="40" autocomplete="off" autofocus
+            aria-describedby="invite-help{% if view.name_problem.is_some() %} invite-problem{% endif %}"{% if view.name_problem.is_some() %} aria-invalid="true"{% endif %}>
+          <button class="btn pri mid">Create link</button>
+        </div>
+        {% if let Some(text) = view.name_problem %}<span class="problem" id="invite-problem">{{ crate::ui::icon("alert", 14, 2.2) }}{{ text }}</span>{% endif %}
+      </form>
+    </section>
+    {% endif %}
+    {% if let Some(s) = view.selected %}
+    <section class="card padded">
+      <div class="link-head">
+        {% if s.invite.expired() %}
+        <h2>{{ s.invite.name }}’s link has expired</h2>
+        <span>Make a new one, then send it yourself.</span>
+        {% else %}
+        <label for="link">Send {{ s.invite.name }} this link</label>
+        <span>Invites aren’t emailed, so send it yourself. It works once.</span>
+        {% endif %}
+      </div>
+      {% if !s.invite.expired() %}
+      <div class="link-row">
+        <input id="link" class="in mono" readonly value="{{ s.link }}">
+        <button type="button" class="btn pri mid copy-link" data-copy="link" hidden>{{ crate::ui::icon("copy", 17, 1.9) }}<span aria-live="polite">Copy link</span></button>
+      </div>
+      <div class="note">{{ crate::ui::icon("wifi", 18, 1.9) }}<span>
+        {%- if s.reach == Reach::ThisComputer -%}
+        This link only works on this computer. To invite {{ s.invite.name }}, open Straightline at your server’s network address first.
+        {%- else if s.reach == Reach::HomeNetwork -%}
+        {{ s.invite.name }} needs to be on your home network or VPN to open it.
+        {%- else -%}
+        {{ s.invite.name }} needs to be able to reach {{ s.host }} to open it.
+        {%- endif -%}
+      </span></div>
+      {% endif %}
+      <div class="quiet-actions">
+        <form method="post" action="/household/invites/{{ s.invite.id }}/renew">
+          <input type="hidden" name="csrf" value="{{ view.csrf }}">{% if view.in_setup %}<input type="hidden" name="in_setup" value="yes">{% endif %}
+          <button class="quiet">Make a new link</button>
+        </form>
+        <form method="post" action="/household/invites/{{ s.invite.id }}/cancel">
+          <input type="hidden" name="csrf" value="{{ view.csrf }}">{% if view.in_setup %}<input type="hidden" name="in_setup" value="yes">{% endif %}
+          <button class="quiet">Cancel invite</button>
+        </form>
+      </div>
+    </section>
+    {% endif %}
+  </div>
+  {% if let Some(s) = view.selected %}
+  <aside class="column preview-aside">
+    <section class="ink sees">
+      <div><h2>What {{ s.invite.name }} sees</h2><span class="ink-label">On a phone or a computer</span></div>
+      <div class="phone" aria-hidden="true" inert><div class="phone-screen"><div class="join">
+        {% call j::hello(s.invite.name, s.invite.invited_by, view.people.len()) %}{% endcall %}
+        <div class="join-form">
+          <div class="field"><b>Username</b><span class="in">{{ crate::household::suggest_username(s.invite.name) }}</span></div>
+          <div class="field"><b>Password</b><span class="in"></span><span class="help">At least 12 characters</span></div>
+          <span class="btn pri big">Join{{ crate::ui::icon("arrow", 18, 2.2) }}</span>
+        </div>
+      </div></div></div>
+    </section>
+  </aside>
+  {% endif %}
+</div>

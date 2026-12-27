@@ -1,0 +1,90 @@
+# Straightline
+
+An open source, self-hosted money tracker. One small binary, one SQLite file, and no telemetry.
+
+This is an early build. So far it has the server, household logins and invites. There is no bank data yet.
+
+## Run it
+
+```bash
+docker compose up -d
+```
+
+Then read the setup code from the log, open `http://YOUR-SERVER:8080` and create the first login.
+
+```bash
+docker compose logs straightline
+```
+
+Straightline speaks plain HTTP. For HTTPS, put it behind the proxy you already use, and have the proxy pass on the `Host` header and set `X-Forwarded-Proto`. If it can't pass on `Host`, set `STRAIGHTLINE_URL` to the address people use, so invite links are right.
+
+## Settings
+
+| Variable | Default in Docker | What it is |
+| --- | --- | --- |
+| `STRAIGHTLINE_DATA_DIR` | `/data` | The database and its backups |
+| `STRAIGHTLINE_KEY_FILE` | `/keys/straightline.key` | The encryption key, created on first start |
+| `STRAIGHTLINE_BIND` | `0.0.0.0` | Address to listen on |
+| `STRAIGHTLINE_PORT` | `8080` | Port to listen on |
+| `STRAIGHTLINE_URL` | none | Address for invite links |
+| `TZ` | `UTC` | Time zone for dates |
+
+## Reset a password
+
+There is no reset email. This asks for a new password and signs that person out everywhere:
+
+```bash
+docker compose exec straightline straightline reset-password jon
+```
+
+## Backups
+
+Before an update changes the database, Straightline copies it to `/data/backups`. If the copy fails, the update stops and nothing is changed. Backups never include the key.
+
+To go back to one, stop Straightline and see which copies there are:
+
+```bash
+docker compose down
+```
+
+```bash
+docker run --rm -v straightline_data:/data alpine:3.22 ls /data/backups
+```
+
+Put the one you want in place, with its name instead of `BACKUP.db`. The database it replaces is kept as `before-restore.db`:
+
+```bash
+docker run --rm -v straightline_data:/data alpine:3.22 sh -c 'cd /data && cp -p backups/BACKUP.db restored.db && for f in "" -wal -shm; do [ ! -e straightline.db$f ] || mv straightline.db$f before-restore.db$f; done && mv restored.db straightline.db'
+```
+
+Then start the version of Straightline that made the backup. A newer version updates the database again.
+
+## Develop
+
+You need Rust and nothing else. This runs the server on port 8080, with its files in `data` and `keys`:
+
+```bash
+cargo run
+```
+
+CI runs these three, and all must pass:
+
+```bash
+cargo fmt --check
+```
+
+```bash
+cargo clippy --all-targets -- -D warnings
+```
+
+```bash
+cargo test
+```
+
+- Every route goes through `src/web/mod.rs`. Anything that isn't a plain read needs a form token, and everything in the `private` router needs a login.
+- Change the database by adding a file to `migrations`. Never edit one that has been released.
+- Use only synthetic data in tests.
+
+## Third-party files
+
+`assets/htmx.min.js` is [htmx](https://htmx.org) (0BSD). The fonts are [Geist and Geist Mono](https://github.com/vercel/geist-font) (OFL 1.1, in `assets/fonts/OFL.txt`). The icons in `src/ui.rs` are from [Lucide](https://lucide.dev) (ISC).

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="app">
+  <aside class="side">
+    <a class="logo-link" href="/">{% include "_logo.html" %}</a>
+    <nav class="nav" aria-label="Main">
+      <a href="/"{% block at_home %}{% endblock %}>{{ crate::ui::icon("home", 18, 1.9) }}Home</a>
+    </nav>
+    <div class="side-foot">
+      <span class="help">Your server, {{ shell.host }}</span>
+      <a class="who" href="/household"{% block at_household %}{% endblock %}>
+        <span class="faces" aria-hidden="true">{% for person in shell.people %}{% if loop.index0 < 3 %}<span class="avatar small av-{{ loop.index0 }}">{{ crate::ui::initial(person.name) }}</span>{% endif %}{% endfor %}</span>
+        <span>{{ shell.names }}</span>
+      </a>
+      <form method="post" action="/sign-out"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="who">{{ crate::ui::icon("sign-out", 18, 1.9) }}Sign out</button></form>
+    </div>
+  </aside>
+  <main class="content">
+    <div class="phone-bar">
+      <a class="logo-link" href="/">{% include "_logo.html" %}</a>
+      <span class="phone-links"><a class="square" href="/household" aria-label="Household">{{ crate::ui::icon("users", 20, 1.9) }}</a>
+      <form method="post" action="/sign-out"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="square" aria-label="Sign out">{{ crate::ui::icon("sign-out", 20, 1.9) }}</button></form></span>
+    </div>
+    {% block main %}{% endblock %}
+  </main>
+</div>
+{% endblock %}

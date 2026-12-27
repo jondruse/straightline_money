@@ -1,0 +1,10 @@
+{% extends "app.html" %}
+{% block title %}Home{% endblock %}
+{% block at_home %} class="on" aria-current="page"{% endblock %}
+{% block main %}
+<header class="page-head"><h1>Home</h1><span>{{ today }}</span></header>
+<section class="ink padded empty">
+  <h2>You’re in, {{ me.name }}</h2>
+  <p>There are no accounts yet. Your net worth, spending and subscriptions will show up here once there’s bank data.</p>
+</section>
+{% endblock %}

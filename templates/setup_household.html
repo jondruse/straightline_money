@@ -1,0 +1,7 @@
+{% extends "setup.html" %}
+{% import "_join.html" as j %}
+{% block title %}Your household{% endblock %}
+{% block main %}
+{% include "_household.html" %}
+<div class="footer end"><a class="btn pri mid" href="/">Finish setup{{ crate::ui::icon("arrow", 18, 2.2) }}</a></div>
+{% endblock %}

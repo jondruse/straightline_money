@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% import "_join.html" as j %}
+{% import "_problem.html" as p %}
+{% block title %}Join{% endblock %}
+{% block body %}
+<main class="join">
+  {% call j::hello(invite.name, invite.invited_by, joined) %}{% endcall %}
+  <form method="post" class="join-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="field">
+      <label for="username">Username</label>
+      <input class="in" id="username" name="username" type="text" value="{{ username }}" required maxlength="32"
+        autocomplete="username" autocapitalize="none" spellcheck="false"
+        {%- if username_problem.is_some() %} aria-invalid="true" aria-describedby="username-problem"{% endif %}>
+      {% if let Some(text) = username_problem %}{% call p::problem("username-problem", text) %}{% endcall %}{% endif %}
+    </div>
+    <div class="field">
+      <label for="password">Password</label>
+      <input class="in" id="password" name="password" type="password" required minlength="12" maxlength="256" autocomplete="new-password"
+        aria-describedby="password-help"{% if password_problem.is_some() %} aria-invalid="true"{% endif %}>
+      {% if let Some(text) = password_problem %}{% call p::problem("password-problem", text) %}{% endcall %}{% endif %}
+      <span class="help" id="password-help">At least 12 characters</span>
+    </div>
+    <button class="btn pri big">Join{{ crate::ui::icon("arrow", 18, 2.2) }}</button>
+    <div class="join-note">{{ crate::ui::icon("server", 17, 1.9) }}<span>This runs on {{ invite.invited_by }}’s own server, at {{ host }}.</span></div>
+  </form>
+</main>
+{% endblock %}

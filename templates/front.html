@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="front">
+  <main class="front-main">
+    {% include "_logo.html" %}
+    <div class="front-form">{% block form %}{% endblock %}</div>
+  </main>
+  <aside class="front-aside">
+    <div class="front-words">
+      <h2>Every account, bill and subscription, on a server you own</h2>
+      {% block aside_note %}{% endblock %}
+    </div>
+    <img class="front-preview" src="/assets/home-preview.webp" alt="" width="893" height="899">
+  </aside>
+</div>
+{% endblock %}

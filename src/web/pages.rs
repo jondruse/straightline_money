@@ -1,0 +1,100 @@
+use askama::Template;
+use axum::{
+    Extension,
+    extract::State,
+    http::{HeaderMap, StatusCode},
+    response::{Html, IntoResponse, Response},
+};
+
+use super::{AppState, Csrf, Me, Result, Token, address::Address, render};
+use crate::{auth::User, household as people, ui};
+
+/// What the sidebar around every signed-in page needs.
+pub struct Shell {
+    pub csrf: String,
+    pub people: Vec<User>,
+    pub names: String,
+    pub host: String,
+}
+
+impl Shell {
+    pub async fn load(app: &super::App, headers: &HeaderMap, csrf: String) -> Result<Self> {
+        let people = people::users(&app.db).await?;
+        let names: Vec<&str> = people.iter().map(|p| p.name.as_str()).collect();
+        Ok(Self {
+            csrf,
+            names: ui::list_names(&names),
+            host: Address::of(&app.config, headers).host,
+            people,
+        })
+    }
+}
+
+#[derive(Template)]
+#[template(path = "home.html")]
+struct Home {
+    shell: Shell,
+    me: User,
+    today: String,
+}
+
+pub async fn home(
+    State(app): AppState,
+    Extension(me): Me,
+    Extension(Csrf(csrf)): Token,
+    headers: HeaderMap,
+) -> Result {
+    render(Home {
+        shell: Shell::load(&app, &headers, csrf).await?,
+        me,
+        today: jiff::ZonedDateTime::now()
+            .strftime("%A, %B %-d")
+            .to_string(),
+    })
+}
+
+#[derive(Template)]
+#[template(path = "message.html")]
+struct Message<'a> {
+    title: &'a str,
+    text: &'a str,
+}
+
+fn message(status: StatusCode, title: &str, text: &str) -> Response {
+    match (Message { title, text }).render() {
+        Ok(html) => (status, Html(html)).into_response(),
+        Err(_) => status.into_response(),
+    }
+}
+
+pub async fn not_found() -> Response {
+    message(
+        StatusCode::NOT_FOUND,
+        "There’s nothing here",
+        "The address may be mistyped, or the page may have moved.",
+    )
+}
+
+pub fn stale_form() -> Response {
+    message(
+        StatusCode::FORBIDDEN,
+        "That page was out of date",
+        "Nothing was changed. Go back, reload the page and try again.",
+    )
+}
+
+pub fn dead_link() -> Response {
+    message(
+        StatusCode::GONE,
+        "This invite link no longer works",
+        "Links work once and expire after a week. Ask whoever invited you for a new one.",
+    )
+}
+
+pub fn something_broke() -> Response {
+    message(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "Something went wrong",
+        "The details are in the server’s log. Reloading the page may help.",
+    )
+}

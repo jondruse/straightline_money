@@ -1,0 +1,53 @@
+{% extends "front.html" %}
+{% import "_problem.html" as p %}
+{% block title %}Set up{% endblock %}
+{% block aside_note %}<p>Setup takes about five minutes.</p>{% endblock %}
+{% block form %}
+<header>
+  <h1>Set up your Straightline</h1>
+  <p>Create the first login. You can invite the rest of your household later.</p>
+</header>
+<form method="post" action="/setup" class="stack">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="field">
+    <label for="code">Setup code</label>
+    <div class="within">
+      <input class="in code" id="code" name="code" type="text" value="{{ code }}" required maxlength="20"
+        autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="code-help{% if code_problem.is_some() %} code-problem{% endif %}"
+        {%- if code_problem.is_some() %} aria-invalid="true"{% endif %}{% if code.is_empty() %} autofocus{% endif %}
+        hx-post="/setup/check" hx-trigger="input changed delay:250ms" hx-params="code,csrf" hx-target="#code-status">
+      <span class="within-end" id="code-status" role="status">{% include "_code_status.html" %}</span>
+    </div>
+    {% if let Some(text) = code_problem %}{% call p::problem("code-problem", text) %}{% endcall %}{% endif %}
+    <span class="help" id="code-help">It’s in your server’s log, so only you can claim this copy.</span>
+  </div>
+  <div class="pair">
+    <div class="field">
+      <label for="name">Your name</label>
+      <input class="in" id="name" name="name" type="text" value="{{ name }}" required maxlength="40" autocomplete="given-name"
+        {%- if name_problem.is_some() %} aria-invalid="true" aria-describedby="name-problem"{% endif %}>
+      {% if let Some(text) = name_problem %}{% call p::problem("name-problem", text) %}{% endcall %}{% endif %}
+    </div>
+    <div class="field">
+      <label for="username">Username</label>
+      <input class="in" id="username" name="username" type="text" value="{{ username }}" required maxlength="32"
+        autocomplete="username" autocapitalize="none" spellcheck="false"
+        {%- if username_problem.is_some() %} aria-invalid="true" aria-describedby="username-problem"{% endif %}>
+      {% if let Some(text) = username_problem %}{% call p::problem("username-problem", text) %}{% endcall %}{% endif %}
+    </div>
+  </div>
+  <div class="field">
+    <label for="password">Password</label>
+    <div class="within">
+      <input class="in with-eye" id="password" name="password" type="password" required minlength="12" maxlength="256"
+        autocomplete="new-password" data-meter="password-meter" aria-describedby="password-meter-text"
+        {%- if password_problem.is_some() %} aria-invalid="true"{% endif %}>
+      <button type="button" class="eye" data-reveal="password" aria-label="Show password" hidden>{{ crate::ui::icon("eye", 19, 1.9) }}</button>
+    </div>
+    <div class="meter" id="password-meter"><progress max="18" value="0" aria-hidden="true"></progress><span id="password-meter-text" aria-live="polite">At least 12 characters</span></div>
+    {% if let Some(text) = password_problem %}{% call p::problem("password-problem", text) %}{% endcall %}{% endif %}
+  </div>
+  <button class="btn pri big">Create login{{ crate::ui::icon("arrow", 18, 2.2) }}</button>
+</form>
+<p class="help">There’s no reset email. If you forget this password, you reset it on the server.</p>
+{% endblock %}

@@ -1,0 +1,5 @@
+{%- if code_status == CodeStatus::Matches -%}
+<span class="badge good">{{ crate::ui::icon("check", 13, 2.5) }}Matches</span>
+{%- else if code_status == CodeStatus::Wrong -%}
+<span class="badge warn">Doesn’t match</span>
+{%- endif -%}

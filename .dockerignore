@@ -1,0 +1,9 @@
+*
+!Cargo.toml
+!Cargo.lock
+!build.rs
+!askama.toml
+!src
+!assets
+!migrations
+!templates

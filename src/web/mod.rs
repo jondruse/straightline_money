@@ -1,0 +1,286 @@
+//! Routes, and the checks that every request passes through.
+//!
+//! Two rules hold for every route, including ones added later:
+//! - Anything that isn't a plain read needs a CSRF token (`check_forms`).
+//! - Everything in `private` needs a login (`require_login`).
+
+mod address;
+mod assets;
+mod household;
+mod pages;
+mod setup;
+mod sign_in;
+
+use std::sync::Arc;
+
+use askama::Template;
+use axum::{
+    Extension, Router,
+    body::{Body, to_bytes},
+    extract::{Request, State},
+    http::{HeaderMap, HeaderValue, Method, StatusCode, header},
+    middleware::{self, Next},
+    response::{Html, IntoResponse, Redirect, Response},
+    routing::{get, post},
+};
+use sqlx::SqlitePool;
+
+use crate::{
+    auth::{self, Passwords, Throttle, User},
+    config::Config,
+    db, household as people,
+    key::Key,
+};
+
+const SESSION_COOKIE: &str = "straightline_session";
+/// Ties a form to a browser before anyone has signed in.
+const VISITOR_COOKIE: &str = "straightline_visitor";
+const MAX_FORM_BYTES: usize = 64 * 1024;
+/// Set once the key has been shown, after which no screen shows it again.
+const KEY_SHOWN: &str = "key_shown";
+
+pub struct App {
+    pub config: Config,
+    pub db: SqlitePool,
+    /// Present only while nobody has a login. A new one is made at each start.
+    pub setup_code: Option<String>,
+    key: Key,
+    passwords: Passwords,
+    throttle: Throttle,
+}
+
+impl App {
+    pub async fn new(config: Config, db: SqlitePool, key: Key) -> anyhow::Result<Arc<Self>> {
+        let setup_code = (!people::has_users(&db).await?).then(auth::random_code);
+        Ok(Arc::new(Self {
+            config,
+            db,
+            setup_code,
+            key,
+            passwords: Passwords::new()?,
+            throttle: Throttle::default(),
+        }))
+    }
+}
+
+type AppState = State<Arc<App>>;
+type Result<T = Response> = std::result::Result<T, Failure>;
+
+pub fn router(app: Arc<App>) -> Router {
+    let private = Router::new()
+        .route("/", get(pages::home))
+        .route("/household", get(household::page))
+        .route("/household/invites", post(household::invite))
+        .route("/household/invites/{id}/renew", post(household::renew))
+        .route("/household/invites/{id}/cancel", post(household::cancel))
+        .route(
+            "/setup/server",
+            get(setup::server_page).post(setup::server_done),
+        )
+        .route("/setup/household", get(household::setup_page))
+        .route("/sign-out", post(sign_in::sign_out))
+        .layer(middleware::from_fn_with_state(app.clone(), require_login));
+
+    let public = Router::new()
+        .route("/setup", get(setup::claim_page).post(setup::claim))
+        .route("/setup/check", post(setup::check_code))
+        .route("/sign-in", get(sign_in::page).post(sign_in::sign_in))
+        .route(
+            "/join/{code}",
+            get(household::join_page).post(household::join),
+        );
+
+    private
+        .merge(public)
+        .fallback(pages::not_found)
+        .layer(middleware::from_fn(check_forms))
+        // Outside the form check, so the health check and assets never get cookies.
+        .route("/health", get(health))
+        .route("/assets/{*path}", get(assets::serve))
+        .layer(middleware::from_fn(secure_headers))
+        .with_state(app)
+}
+
+async fn health(State(app): AppState) -> Result {
+    sqlx::query("SELECT 1").execute(&app.db).await?;
+    Ok("ok".into_response())
+}
+
+/// The token to put in every form, in a field named `csrf`.
+#[derive(Clone)]
+struct Csrf(String);
+
+/// Gives each browser a secret cookie, and rejects changes that don't carry the matching token.
+async fn check_forms(request: Request, next: Next) -> Response {
+    let headers = request.headers();
+    let known = cookie(headers, SESSION_COOKIE).or_else(|| cookie(headers, VISITOR_COOKIE));
+    let https = is_https(headers);
+    let is_new = known.is_none();
+    let secret = known.unwrap_or_else(auth::random_token);
+    let token = auth::csrf_token(&secret);
+
+    let mut request = request;
+    if !matches!(
+        *request.method(),
+        Method::GET | Method::HEAD | Method::OPTIONS
+    ) {
+        let (parts, body) = request.into_parts();
+        let Ok(body) = to_bytes(body, MAX_FORM_BYTES).await else {
+            return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+        };
+        let given = parts
+            .headers
+            .get("x-csrf-token")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned)
+            .or_else(|| form_field(&body, "csrf"));
+        if is_new || !given.is_some_and(|g| auth::same(&g, &token)) {
+            return pages::stale_form();
+        }
+        request = Request::from_parts(parts, Body::from(body));
+    }
+    request.extensions_mut().insert(Csrf(token));
+
+    let mut response = next.run(request).await;
+    if is_new {
+        set_cookie(&mut response, VISITOR_COOKIE, &secret, None, https);
+    }
+    response
+}
+
+fn form_field(body: &[u8], name: &str) -> Option<String> {
+    let fields: Vec<(String, String)> = serde_urlencoded::from_bytes(body).ok()?;
+    fields.into_iter().find(|(k, _)| k == name).map(|(_, v)| v)
+}
+
+/// Lets signed-in people through, and sends everyone else to setup or sign in.
+async fn require_login(State(app): AppState, mut request: Request, next: Next) -> Result {
+    let token = cookie(request.headers(), SESSION_COOKIE);
+    let session = match &token {
+        Some(token) => auth::find_session(&app.db, token).await?,
+        None => None,
+    };
+    let (Some(token), Some(session)) = (token, session) else {
+        return Ok(to_front_door(&app).await?.into_response());
+    };
+    // Until the key has been shown, setup isn't finished, so nothing else opens.
+    let path = request.uri().path();
+    if path != "/setup/server"
+        && path != "/sign-out"
+        && db::setting(&app.db, KEY_SHOWN).await?.is_none()
+    {
+        return Ok(Redirect::to("/setup/server").into_response());
+    }
+    let https = is_https(request.headers());
+    request.extensions_mut().insert(session.user);
+    let mut response = next.run(request).await;
+    // Signing out sets this cookie itself.
+    if session.renewed && !response.headers().contains_key(header::SET_COOKIE) {
+        set_session(&mut response, &token, https);
+    }
+    Ok(response)
+}
+
+async fn to_front_door(app: &App) -> Result<Redirect> {
+    let to = if people::has_users(&app.db).await? {
+        "/sign-in"
+    } else {
+        "/setup"
+    };
+    Ok(Redirect::to(to))
+}
+
+/// Whoever is signed in, for public pages that only want to know.
+async fn current_user(app: &App, headers: &HeaderMap) -> Result<Option<User>> {
+    match cookie(headers, SESSION_COOKIE) {
+        Some(token) => Ok(auth::find_session(&app.db, &token).await?.map(|s| s.user)),
+        None => Ok(None),
+    }
+}
+
+async fn secure_headers(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    for (name, value) in [
+        (
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; \
+             font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; \
+             frame-ancestors 'none'",
+        ),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::X_FRAME_OPTIONS, "DENY"),
+        // Invite links are secrets, so they never leave in a Referer header.
+        (header::REFERRER_POLICY, "no-referrer"),
+    ] {
+        headers.insert(name, HeaderValue::from_static(value));
+    }
+    headers
+        .entry(header::CACHE_CONTROL)
+        .or_insert(HeaderValue::from_static("no-store"));
+    response
+}
+
+/// HTTPS is up to the proxy in front, which says so in this header.
+fn is_https(headers: &HeaderMap) -> bool {
+    headers
+        .get("x-forwarded-proto")
+        .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"https"))
+}
+
+fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find(|(n, v)| *n == name && !v.is_empty())
+        .map(|(_, v)| v.to_owned())
+}
+
+/// `value` must be a token made here, or empty.
+fn set_cookie(response: &mut Response, name: &str, value: &str, max_age: Option<i64>, https: bool) {
+    let mut text = format!("{name}={value}; Path=/; HttpOnly; SameSite=Lax");
+    if let Some(seconds) = max_age {
+        text += &format!("; Max-Age={seconds}");
+    }
+    if https {
+        text += "; Secure";
+    }
+    let value = HeaderValue::from_str(&text).expect("cookie values are plain ASCII");
+    response.headers_mut().append(header::SET_COOKIE, value);
+}
+
+fn set_session(response: &mut Response, token: &str, https: bool) {
+    let age = Some(auth::SESSION_SECONDS);
+    set_cookie(response, SESSION_COOKIE, token, age, https);
+}
+
+fn render(template: impl Template) -> Result {
+    Ok(Html(template.render()?).into_response())
+}
+
+/// The same page again, with messages about what to fix.
+fn render_with_problems(template: impl Template) -> Result {
+    Ok((StatusCode::UNPROCESSABLE_ENTITY, Html(template.render()?)).into_response())
+}
+
+/// An error the person can't fix. The details go to the log, never to the browser.
+struct Failure(anyhow::Error);
+
+impl<E: Into<anyhow::Error>> From<E> for Failure {
+    fn from(error: E) -> Self {
+        Self(error.into())
+    }
+}
+
+impl IntoResponse for Failure {
+    fn into_response(self) -> Response {
+        eprintln!("error: {:#}", self.0);
+        pages::something_broke()
+    }
+}
+
+type Me = Extension<User>;
+type Token = Extension<Csrf>;
