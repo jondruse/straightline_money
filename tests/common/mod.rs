@@ -152,11 +152,40 @@ impl Browser {
         self.post(path, &fields).await
     }
 
+    /// Chooses a file on the import page.
+    pub async fn upload(&mut self, name: &str, content: &[u8]) -> Page {
+        let token = self.get("/import").await.token();
+        self.upload_with(&token, name, content).await
+    }
+
+    pub async fn upload_with(&mut self, token: &str, name: &str, content: &[u8]) -> Page {
+        let mut body = format!(
+            "--edge\r\nContent-Disposition: form-data; name=\"csrf\"\r\n\r\n{token}\r\n\
+             --edge\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n\
+             Content-Type: application/octet-stream\r\n\r\n"
+        )
+        .into_bytes();
+        body.extend(content);
+        body.extend(b"\r\n--edge--\r\n");
+        self.send_as(
+            "POST",
+            "/import",
+            body,
+            "multipart/form-data; boundary=edge",
+        )
+        .await
+    }
+
     async fn send(&mut self, method: &str, path: &str, body: String) -> Page {
+        let kind = "application/x-www-form-urlencoded";
+        self.send_as(method, path, body.into_bytes(), kind).await
+    }
+
+    async fn send_as(&mut self, method: &str, path: &str, body: Vec<u8>, kind: &str) -> Page {
         let mut request = Request::builder()
             .method(method)
             .uri(path)
-            .header("content-type", "application/x-www-form-urlencoded");
+            .header("content-type", kind);
         for (name, value) in &self.headers {
             request = request.header(name, value);
         }

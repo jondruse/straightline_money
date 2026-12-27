@@ -1,6 +1,6 @@
 //! Accounts and their balances.
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use jiff::civil::Date;
 use sqlx::{SqliteConnection, SqlitePool};
 
@@ -21,6 +21,32 @@ pub enum Kind {
 }
 
 impl Kind {
+    pub const ALL: [Self; 7] = [
+        Self::Checking,
+        Self::Savings,
+        Self::CreditCard,
+        Self::Loan,
+        Self::Mortgage,
+        Self::Property,
+        Self::Other,
+    ];
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.name() == name)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Checking => "Checking",
+            Self::Savings => "Savings",
+            Self::CreditCard => "Credit card",
+            Self::Loan => "Loan",
+            Self::Mortgage => "Mortgage",
+            Self::Property => "Property",
+            Self::Other => "Something else",
+        }
+    }
+
     /// The name used in the database.
     pub fn name(self) -> &'static str {
         match self {
@@ -66,6 +92,59 @@ pub async fn currency(db: &mut SqliteConnection, account_id: i64) -> Result<Curr
         .fetch_one(db)
         .await?;
     code.parse()
+}
+
+/// Whether a provider keeps this account up to date.
+pub async fn is_connected(db: &mut SqliteConnection, account_id: i64) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT provider IS NOT NULL FROM accounts WHERE id = ?")
+        .bind(account_id)
+        .fetch_one(db)
+        .await
+}
+
+/// An account with what a list of accounts shows.
+pub struct Listed {
+    pub id: i64,
+    pub name: String,
+    pub institution: Option<String>,
+    pub kind: Kind,
+    pub currency: Currency,
+    pub transactions: i64,
+    pub balance: Option<Money>,
+}
+
+pub async fn list(db: &SqlitePool) -> Result<Vec<Listed>> {
+    type Row = (
+        i64,
+        String,
+        Option<String>,
+        String,
+        String,
+        i64,
+        Option<i64>,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT id, name, institution, kind, currency,
+             (SELECT COUNT(*) FROM transactions WHERE account_id = accounts.id),
+             (SELECT amount FROM balances WHERE account_id = accounts.id ORDER BY day DESC LIMIT 1)
+         FROM accounts WHERE tracked = 1 ORDER BY id",
+    )
+    .fetch_all(db)
+    .await?;
+    rows.into_iter()
+        .map(|(id, name, institution, kind, code, transactions, minor)| {
+            let currency = code.parse()?;
+            Ok(Listed {
+                id,
+                name,
+                institution,
+                kind: Kind::from_name(&kind).context("an account has an unknown kind")?,
+                currency,
+                transactions,
+                balance: minor.map(|m| Money::new(m, currency)),
+            })
+        })
+        .collect()
 }
 
 /// Records what an account held at the end of a day, replacing an earlier figure for that day.

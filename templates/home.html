@@ -2,9 +2,25 @@
 {% block title %}Home{% endblock %}
 {% block at_home %} class="on" aria-current="page"{% endblock %}
 {% block main %}
-<header class="page-head"><h1>Home</h1><span>{{ today }}</span></header>
+<header class="page-head with-action"><div><h1>Home</h1><span>{{ today }}</span></div>{% if !accounts.is_empty() %}<a class="btn" href="/import">{{ crate::ui::icon("file", 18, 1.9) }}Import a file</a>{% endif %}</header>
+{% if let Some(added) = imported.added %}
+<div class="note done" role="status">{{ crate::ui::icon("check", 18, 2.2) }}<span>{% if *added == 0 %}Nothing new in that file.{% else %}{{ crate::ui::counted(*added, "transaction") }} added.{% endif %}{% if imported.skipped > 0 %} {{ crate::ui::count(imported.skipped) }} already here, skipped.{% endif %}</span></div>
+{% endif %}
+{% if accounts.is_empty() %}
 <section class="ink padded empty">
   <h2>You’re in, {{ me.name }}</h2>
-  <p>There are no accounts yet. Your net worth, spending and subscriptions will show up here once there’s bank data.</p>
+  <p>There are no accounts yet. Import a file from your bank to add your first one.</p>
+  <div><a class="btn mid" href="/import">Import a file{{ crate::ui::icon("arrow", 18, 2.2) }}</a></div>
 </section>
+{% else %}
+<section class="card list" aria-label="Accounts">
+  {% for account in accounts %}
+  <div class="row tall">
+    <span class="tile">{{ crate::ui::icon("bank", 20, 1.9) }}</span>
+    <span class="row-words"><span>{{ account.name }}</span><small>{% if let Some(bank) = account.institution %}{{ bank }}, {% endif %}{{ account.kind.label() }}, {{ crate::ui::counted(account.transactions, "transaction") }}</small></span>
+    {% if let Some(balance) = account.balance %}<strong>{{ balance }}</strong>{% else %}<small>No balance yet</small>{% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
 {% endblock %}

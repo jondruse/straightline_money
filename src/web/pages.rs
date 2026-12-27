@@ -1,13 +1,19 @@
 use askama::Template;
 use axum::{
     Extension,
-    extract::State,
+    extract::{Query, State},
     http::{HeaderMap, StatusCode},
     response::{Html, IntoResponse, Response},
 };
 
+use serde::Deserialize;
+
 use super::{AppState, Csrf, Me, Result, Token, address::Address, render};
-use crate::{auth::User, household as people, ui};
+use crate::{
+    accounts::{self, Listed},
+    auth::User,
+    household as people, ui,
+};
 
 /// What the sidebar around every signed-in page needs.
 pub struct Shell {
@@ -36,6 +42,16 @@ struct Home {
     shell: Shell,
     me: User,
     today: String,
+    accounts: Vec<Listed>,
+    imported: Imported,
+}
+
+/// What an import just did, for a message at the top.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub struct Imported {
+    added: Option<usize>,
+    skipped: usize,
 }
 
 pub async fn home(
@@ -43,8 +59,11 @@ pub async fn home(
     Extension(me): Me,
     Extension(Csrf(csrf)): Token,
     headers: HeaderMap,
+    Query(imported): Query<Imported>,
 ) -> Result {
     render(Home {
+        accounts: accounts::list(&app.db).await?,
+        imported,
         shell: Shell::load(&app, &headers, csrf).await?,
         me,
         today: jiff::ZonedDateTime::now()
@@ -80,6 +99,22 @@ pub fn stale_form() -> Response {
         StatusCode::FORBIDDEN,
         "That page was out of date",
         "Nothing was changed. Go back, reload the page and try again.",
+    )
+}
+
+pub fn too_large() -> Response {
+    message(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "That file is too large",
+        "Files can be up to 10 MB. Try downloading a shorter period from your bank.",
+    )
+}
+
+pub fn gone_file() -> Response {
+    message(
+        StatusCode::GONE,
+        "That file isn’t here any more",
+        "It was imported or cancelled, or it waited for more than a day. You can choose it again.",
     )
 }
 

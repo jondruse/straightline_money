@@ -9,11 +9,15 @@ use sqlx::SqlitePool;
 
 use crate::{
     accounts::{self, Kind, NewAccount},
-    import::{self, Incoming},
+    import::{self, Incoming, Source, Statement},
     money::{Currency, Money},
 };
 
 const PROVIDER: &str = "demo";
+const SOURCE: Source = Source {
+    name: PROVIDER,
+    updates: true,
+};
 const DAYS: i64 = 90;
 
 /// Name, bank, kind, and today's balance in cents.
@@ -99,7 +103,7 @@ pub async fn fill(db: &SqlitePool, today: Date) -> Result<usize> {
         .await?;
 
         let mine: Vec<&Entry> = entries.iter().filter(|e| e.account == index).collect();
-        let batch: Vec<Incoming> = mine
+        let transactions: Vec<Incoming> = mine
             .iter()
             .enumerate()
             .map(|(n, e)| Incoming {
@@ -114,7 +118,12 @@ pub async fn fill(db: &SqlitePool, today: Date) -> Result<usize> {
                 ),
             })
             .collect();
-        added += import::import_in(&mut tx, id, &batch).await?.added;
+        let statement = Statement {
+            source: SOURCE,
+            transactions,
+            balance: None,
+        };
+        added += import::import_in(&mut tx, id, &statement).await?.added;
 
         // Walk back from today's balance, so the history always agrees with the transactions.
         let mut by_day: BTreeMap<Date, i64> = BTreeMap::new();

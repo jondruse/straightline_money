@@ -7,6 +7,7 @@
 mod address;
 mod assets;
 mod household;
+mod import;
 mod pages;
 mod setup;
 mod sign_in;
@@ -17,7 +18,7 @@ use askama::Template;
 use axum::{
     Extension, Router,
     body::{Body, to_bytes},
-    extract::{Request, State},
+    extract::{DefaultBodyLimit, FromRequest, Multipart, Request, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     middleware::{self, Next},
     response::{Html, IntoResponse, Redirect, Response},
@@ -28,7 +29,7 @@ use sqlx::SqlitePool;
 use crate::{
     auth::{self, Passwords, Throttle, User},
     config::Config,
-    db, household as people,
+    db, files, household as people,
     key::Key,
 };
 
@@ -78,6 +79,9 @@ pub fn router(app: Arc<App>) -> Router {
             get(setup::server_page).post(setup::server_done),
         )
         .route("/setup/household", get(household::setup_page))
+        .route("/import", get(import::choose).post(import::upload))
+        .route("/import/{id}", get(import::review).post(import::submit))
+        .route("/import/{id}/cancel", post(import::cancel))
         .route("/sign-out", post(sign_in::sign_out))
         .layer(middleware::from_fn_with_state(app.clone(), require_login));
 
@@ -94,6 +98,8 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(public)
         .fallback(pages::not_found)
         .layer(middleware::from_fn(check_forms))
+        // The form check has its own limits.
+        .layer(DefaultBodyLimit::disable())
         // Outside the form check, so the health check and assets never get cookies.
         .route("/health", get(health))
         .route("/assets/{*path}", get(assets::serve))
@@ -125,16 +131,29 @@ async fn check_forms(request: Request, next: Next) -> Response {
         Method::GET | Method::HEAD | Method::OPTIONS
     ) {
         let (parts, body) = request.into_parts();
-        let Ok(body) = to_bytes(body, MAX_FORM_BYTES).await else {
-            return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+        let limit = if parts.uri.path() == "/import" {
+            files::MAX_BYTES + MAX_FORM_BYTES
+        } else {
+            MAX_FORM_BYTES
         };
-        let given = parts
+        // Without a known browser there is no token to match, so don't read what it sends.
+        if is_new {
+            return pages::stale_form();
+        }
+        let Ok(body) = to_bytes(body, limit).await else {
+            return pages::too_large();
+        };
+        let copy = Request::from_parts(parts.clone(), Body::from(body.clone()));
+        let mut given = parts
             .headers
             .get("x-csrf-token")
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned)
             .or_else(|| form_field(&body, "csrf"));
-        if is_new || !given.is_some_and(|g| auth::same(&g, &token)) {
+        if given.is_none() {
+            given = upload_token(copy).await;
+        }
+        if !given.is_some_and(|g| auth::same(&g, &token)) {
             return pages::stale_form();
         }
         request = Request::from_parts(parts, Body::from(body));
@@ -151,6 +170,16 @@ async fn check_forms(request: Request, next: Next) -> Response {
 fn form_field(body: &[u8], name: &str) -> Option<String> {
     let fields: Vec<(String, String)> = serde_urlencoded::from_bytes(body).ok()?;
     fields.into_iter().find(|(k, _)| k == name).map(|(_, v)| v)
+}
+
+/// The token in a form that carries a file. It has to come before the file.
+async fn upload_token(request: Request) -> Option<String> {
+    let mut form = Multipart::from_request(request, &()).await.ok()?;
+    let field = form.next_field().await.ok()??;
+    if field.name() != Some("csrf") {
+        return None;
+    }
+    field.text().await.ok()
 }
 
 /// Lets signed-in people through, and sends everyone else to setup or sign in.

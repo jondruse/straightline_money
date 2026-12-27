@@ -1,0 +1,33 @@
+{% extends "app.html" %}
+{% import "_problem.html" as p %}
+{% block title %}Import a file{% endblock %}
+{% block main %}
+<header class="lead">
+  <h1>Import a file</h1>
+  <p>Use a CSV or OFX file that you downloaded from your bank.</p>
+</header>
+<div class="two">
+  <form method="post" action="/import" enctype="multipart/form-data" class="column">
+    <input type="hidden" name="csrf" value="{{ shell.csrf }}">
+    <section class="card padded">
+      <div class="file-head">
+        <span class="tile strong file">{{ crate::ui::icon("file", 22, 2.0) }}</span>
+        <span class="row-words"><label for="file">Choose a file</label><small id="file-help">CSV, OFX or QFX, up to 10 MB</small></span>
+      </div>
+      <input class="pick" id="file" name="file" type="file" accept=".csv,.ofx,.qfx,.txt,.tsv" required aria-describedby="file-help{% if problem.is_some() %} file-problem{% endif %}">
+      {% if let Some(text) = problem %}{% call p::problem("file-problem", text) %}{% endcall %}{% endif %}
+    </section>
+    <div class="footer"><a class="btn" href="/">Back</a><button class="btn pri mid">Continue{{ crate::ui::icon("arrow", 18, 2.2) }}</button></div>
+  </form>
+  <aside class="column">
+    <section class="ink padded">
+      <h2 class="ink-title">How your data gets here</h2>
+      <ol class="path">
+        <li><span>{{ crate::ui::icon("bank", 20, 1.9) }}</span><div><b>Your bank’s website</b><small>You download a CSV or OFX file</small></div></li>
+        <li><span>{{ crate::ui::icon("server", 20, 1.9) }}</span><div><b>Your server</b><small>Straightline reads it and skips duplicates</small></div></li>
+      </ol>
+      <p class="ink-note">Nobody else is involved. You’ll need to import a new file whenever you want fresh data.</p>
+    </section>
+  </aside>
+</div>
+{% endblock %}

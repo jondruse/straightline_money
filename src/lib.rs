@@ -4,6 +4,7 @@ pub mod banner;
 pub mod config;
 pub mod db;
 pub mod demo;
+pub mod files;
 pub mod household;
 pub mod import;
 pub mod key;

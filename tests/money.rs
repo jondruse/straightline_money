@@ -4,7 +4,7 @@ use straightline::{
     accounts::{self, Kind, NewAccount},
     config::Config,
     db, demo,
-    import::{self, Incoming, Summary},
+    import::{self, Incoming, Source, Statement, Summary},
     money::{Currency, Money},
 };
 use tempfile::TempDir;
@@ -48,6 +48,25 @@ fn incoming(id: &str, day: Date, cents: i64, description: &str, pending: bool) -
     }
 }
 
+async fn save(db: &SqlitePool, account: i64, batch: &[Incoming]) -> anyhow::Result<Summary> {
+    save_from(db, account, batch, "test", true).await
+}
+
+async fn save_from(
+    db: &SqlitePool,
+    account: i64,
+    batch: &[Incoming],
+    name: &'static str,
+    updates: bool,
+) -> anyhow::Result<Summary> {
+    let statement = Statement {
+        source: Source { name, updates },
+        transactions: batch.to_vec(),
+        balance: None,
+    };
+    import::import(db, account, &statement).await
+}
+
 type Row = (i64, String, i64, String, bool);
 
 async fn rows(db: &SqlitePool) -> Vec<Row> {
@@ -78,10 +97,10 @@ async fn importing_twice_changes_nothing() {
         // The same purchase twice in a day is two purchases, because the IDs differ.
         incoming("2", TODAY, -8412, "Corner Market", false),
     ];
-    let first = import::import(&db, id, &batch).await.unwrap();
+    let first = save(&db, id, &batch).await.unwrap();
     assert_eq!(first, summary(2, 0, 0));
     let before = rows(&db).await;
-    let again = import::import(&db, id, &batch).await.unwrap();
+    let again = save(&db, id, &batch).await.unwrap();
     assert_eq!(again, summary(0, 0, 2));
     assert_eq!(rows(&db).await, before);
     assert_eq!(count(&db, "SELECT COUNT(*) FROM imported_records").await, 2);
@@ -93,7 +112,7 @@ async fn the_same_id_in_two_accounts_is_two_transactions() {
     for name in ["a", "b"] {
         let id = account(&db, name, Currency::USD).await;
         let batch = [incoming("1", TODAY, -100, "x", false)];
-        let done = import::import(&db, id, &batch).await.unwrap();
+        let done = save(&db, id, &batch).await.unwrap();
         assert_eq!(done, summary(1, 0, 0));
     }
 }
@@ -104,18 +123,16 @@ async fn a_pending_transaction_that_posts_updates_the_same_entry() {
     let id = account(&db, "a", Currency::USD).await;
     let before = date(2026, 12, 23);
     let pending = incoming("1", before, -5000, "Noodle House", true);
-    import::import(&db, id, std::slice::from_ref(&pending))
-        .await
-        .unwrap();
+    save(&db, id, std::slice::from_ref(&pending)).await.unwrap();
     // With a tip, and the same ID.
     let posted = incoming("1", TODAY, -6240, "Noodle House", false);
-    let done = import::import(&db, id, &[posted]).await.unwrap();
+    let done = save(&db, id, &[posted]).await.unwrap();
     assert_eq!(done, summary(0, 1, 0));
     let expected = (1, "2026-12-26".into(), -6240, "Noodle House".into(), false);
     assert_eq!(rows(&db).await, std::slice::from_ref(&expected));
     // Both originals are kept, and a late pending copy doesn't undo the posting.
     assert_eq!(count(&db, "SELECT COUNT(*) FROM imported_records").await, 2);
-    let late = import::import(&db, id, &[pending]).await.unwrap();
+    let late = save(&db, id, &[pending]).await.unwrap();
     assert_eq!(late, summary(0, 0, 1));
     assert_eq!(rows(&db).await, [expected]);
 }
@@ -127,15 +144,11 @@ async fn posting_under_a_new_id_still_updates_the_same_entry() {
     let before = date(2026, 12, 24);
     let pending = incoming("p1", before, -4630, "Fuel Stop", true);
     let posted = incoming("t1", TODAY, -4630, "FUEL STOP", false);
-    import::import(&db, id, std::slice::from_ref(&pending))
-        .await
-        .unwrap();
-    let done = import::import(&db, id, std::slice::from_ref(&posted))
-        .await
-        .unwrap();
+    save(&db, id, std::slice::from_ref(&pending)).await.unwrap();
+    let done = save(&db, id, std::slice::from_ref(&posted)).await.unwrap();
     assert_eq!(done, summary(0, 1, 0));
     // Either ID now leads to the one entry.
-    let both = import::import(&db, id, &[posted, pending]).await.unwrap();
+    let both = save(&db, id, &[posted, pending]).await.unwrap();
     assert_eq!(both, summary(0, 0, 2));
     assert_eq!(rows(&db).await.len(), 1);
 }
@@ -146,18 +159,16 @@ async fn similar_purchases_are_not_merged() {
     let id = account(&db, "a", Currency::USD).await;
     let old = incoming("p0", date(2026, 12, 1), -500, "Coffee", true);
     let pending = incoming("p1", date(2026, 12, 25), -500, "Coffee", true);
-    import::import(&db, id, &[old, pending.clone()])
-        .await
-        .unwrap();
+    save(&db, id, &[old, pending.clone()]).await.unwrap();
     // p1 is still there under its own ID, and p0 is too old, so t1 is a third coffee.
     let posted = incoming("t1", TODAY, -500, "Coffee", false);
-    let done = import::import(&db, id, &[posted, pending]).await.unwrap();
+    let done = save(&db, id, &[posted, pending]).await.unwrap();
     assert_eq!(done, summary(1, 0, 1));
     let other = [
         incoming("t2", TODAY, -500, "Tea", false),
         incoming("t3", TODAY, -501, "Coffee", false),
     ];
-    let done = import::import(&db, id, &other).await.unwrap();
+    let done = save(&db, id, &other).await.unwrap();
     assert_eq!(done, summary(2, 0, 0));
 }
 
@@ -170,7 +181,7 @@ async fn a_batch_with_a_bad_transaction_saves_nothing() {
     euros.amount.currency = "EUR".parse().unwrap();
     let nameless = incoming("", TODAY, -100, "x", false);
     for bad in [euros, nameless] {
-        let result = import::import(&db, id, &[good.clone(), bad]).await;
+        let result = save(&db, id, &[good.clone(), bad]).await;
         assert!(result.is_err());
     }
     assert!(rows(&db).await.is_empty());
@@ -305,4 +316,33 @@ async fn the_demo_household_adds_up_on_any_day() {
         .await;
         assert_eq!(moved, 0, "{today}");
     }
+}
+
+#[tokio::test]
+async fn the_same_transaction_from_two_sources_is_one_entry() {
+    let (_dir, db) = database().await;
+    let id = account(&db, "a", Currency::USD).await;
+    let day = date(2026, 12, 20);
+    let synced = [
+        incoming("s1", day, -500, "Corner Coffee", false),
+        incoming("s2", day, -500, "Corner Coffee", false),
+        incoming("s3", day, -900, "Taqueria Luna", false),
+    ];
+    save(&db, id, &synced).await.unwrap();
+    let before = rows(&db).await;
+    // The file words things differently, and has one more coffee.
+    let file = [
+        incoming("f1", day, -500, "CORNER COFFEE #12", false),
+        incoming("f2", day, -500, "CORNER COFFEE #12", false),
+        incoming("f3", day, -500, "CORNER COFFEE #12", false),
+        incoming("f4", day, -900, "TAQUERIA", false),
+    ];
+    let done = save_from(&db, id, &file, "csv", false).await.unwrap();
+    assert_eq!(done, summary(1, 0, 3));
+    assert_eq!(rows(&db).await[..3], before, "a file changed an entry");
+    // Either source can send everything again.
+    let done = save_from(&db, id, &file, "csv", false).await.unwrap();
+    assert_eq!(done, summary(0, 0, 4));
+    let done = save(&db, id, &synced).await.unwrap();
+    assert_eq!(done, summary(0, 0, 3));
 }

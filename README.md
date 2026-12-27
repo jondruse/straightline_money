@@ -91,6 +91,7 @@ cargo test
 - Change the database by adding a file to `migrations`. Never edit one that has been released.
 - Money is always `money::Money`: whole cents and a currency code, never a floating point number.
 - Providers add transactions only through `import::import`, which removes duplicates and keeps the original records.
+- File formats live in `src/files`. A value that can't be read exactly is reported to the person, never guessed at or dropped in silence.
 - Use only synthetic data in the repository and tests.
 
 ## Third-party files

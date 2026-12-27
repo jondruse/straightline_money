@@ -1,0 +1,110 @@
+{% extends "app.html" %}
+{% import "_problem.html" as p %}
+{% block title %}Import {{ file.file_name }}{% endblock %}
+{% block main %}
+<form id="review" class="review" method="post" action="/import/{{ file.id }}" hx-target="#review" hx-select="#review" hx-swap="outerHTML">
+  <input type="hidden" name="csrf" value="{{ shell.csrf }}">
+  <header class="lead">
+    {% if columns.is_some() %}<h1>Check the columns</h1><p>We matched them for you. Change any that look wrong.</p>
+    {% else %}<h1>Check the file</h1><p>{{ file.file_name }}</p>{% endif %}
+  </header>
+  <div class="two">
+    <div class="column">
+      {% for part in parts %}
+      {% let i = loop.index0 %}
+      <section class="card part">
+        <div class="part-head">
+          <span class="tile strong file">{{ crate::ui::icon("file", 22, 2.0) }}</span>
+          <span class="row-words"><span>{{ part.title }}</span><small>{{ part.detail }}{% if let Some(balance) = part.balance() %}. {{ balance }}{% endif %}</small></span>
+          <label class="pick-account" for="account{{ i }}">Add to
+            <select class="sel tall" id="account{{ i }}" name="account{{ i }}" hx-post="/import/{{ file.id }}">
+              {% if part.target.value() == "" %}<option value="" selected>Choose an account</option>{% endif %}
+              {% for choice in part.choices %}<option value="{{ choice.0 }}"{% if part.target.value() == choice.0.to_string() %} selected{% endif %}>{{ choice.1 }}</option>{% endfor %}
+              <option value="new"{% if part.is_new() %} selected{% endif %}>A new account</option>
+              {% if parts.len() > 1 %}<option value="nowhere"{% if part.target.value() == "nowhere" %} selected{% endif %}>Don’t import</option>{% endif %}
+            </select>
+          </label>
+        </div>
+        {% if part.is_new() %}
+        <div class="pair part-new">
+          <div class="field"><label for="name{{ i }}">Account name</label>
+            <input class="in" id="name{{ i }}" name="name{{ i }}" type="text" value="{{ part.name() }}" maxlength="60" autocomplete="off" placeholder="Everyday Checking"{% if part.name_problem.is_some() %} aria-invalid="true" aria-describedby="name-problem{{ i }}"{% endif %}>
+            {% if let Some(text) = part.name_problem %}{% call p::problem(format!("name-problem{i}"), text) %}{% endcall %}{% endif %}
+          </div>
+          <div class="field"><label for="kind{{ i }}">Type</label>
+            <select class="in" id="kind{{ i }}" name="kind{{ i }}">
+              {% for kind in Kind::ALL %}<option value="{{ kind.name() }}"{% if part.is_kind(kind) %} selected{% endif %}>{{ kind.label() }}</option>{% endfor %}
+            </select>
+          </div>
+        </div>
+        {% endif %}
+        {% if columns.is_none() && !part.sample().is_empty() %}
+        <div class="scroll part-rows" tabindex="0" role="region" aria-label="First transactions"><table class="t">
+          <thead><tr><th scope="col">Date</th><th scope="col">Payee</th><th scope="col">Amount</th></tr></thead>
+          <tbody>{% for t in part.sample() %}<tr><td>{{ t.day.strftime("%b %-d, %Y") }}</td><td>{{ t.description }}</td><td class="number">{{ t.amount }}</td></tr>{% endfor %}</tbody>
+        </table></div>
+        {% endif %}
+      </section>
+      {% endfor %}
+      {% if let Some(c) = columns %}
+      <section class="card clip">
+        <div class="scroll" tabindex="0" role="region" aria-label="Columns in the file"><table class="t wide">
+          <thead><tr>
+            {% for name in c.table.header %}
+            {% let i = loop.index0 %}
+            <th scope="col"><div><span>{{ name }}</span>
+              <select class="sel{% if !c.is(i, Use::Nothing) %} used{% endif %}" id="column{{ i }}" name="column{{ i }}" aria-label="Use {{ name }} as" hx-post="/import/{{ file.id }}">
+                {% for u in Use::ALL %}<option value="{{ u.name() }}"{% if c.is(i, *u) %} selected{% endif %}>{{ u.label() }}</option>{% endfor %}
+              </select></div></th>
+            {% endfor %}
+          </tr></thead>
+          <tbody>{% for row in c.sample() %}<tr>{% for cell in row.cells %}<td{% if c.is(loop.index0, Use::Nothing) %} class="unused"{% endif %}>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+        </table></div>
+        <div class="table-foot">
+          <span>First {{ c.sample().len() }} of {{ crate::ui::counted(c.table.rows.len(), "row") }}.</span>
+          {% if c.asks_sign() %}
+          <label for="out">Money out is
+            <select class="sel" id="out" name="out" hx-post="/import/{{ file.id }}">
+              <option value="negative"{% if !c.choices.out_is_positive %} selected{% endif %}>negative</option>
+              <option value="positive"{% if c.choices.out_is_positive %} selected{% endif %}>positive</option>
+            </select> in this file</label>
+          {% endif %}
+          {% if c.ambiguous_dates %}
+          <label for="dates">Dates start with the
+            <select class="sel" id="dates" name="dates" hx-post="/import/{{ file.id }}">
+              <option value="month"{% if !c.choices.day_first %} selected{% endif %}>month</option>
+              <option value="day"{% if c.choices.day_first %} selected{% endif %}>day</option>
+            </select></label>
+          {% endif %}
+        </div>
+      </section>
+      {% endif %}
+      {% if !unread.is_empty() %}
+      <section class="card padded unread">
+        <h2>{{ crate::ui::icon("alert", 18, 2.0) }}{{ crate::ui::counted(unread.len(), "row") }} won’t be imported</h2>
+        <ul>{% for (line, problem) in unread.iter().take(5) %}<li>{% if columns.is_some() %}Line{% else %}Transaction{% endif %} {{ line }}: {{ problem }}</li>{% endfor %}</ul>
+        {% if unread.len() > 5 %}<small>And {{ crate::ui::count(unread.len() - 5) }} more</small>{% endif %}
+      </section>
+      {% endif %}
+    </div>
+    <aside class="column">
+      <section class="ink padded" aria-live="polite">
+        <div class="total"><span class="ink-label">Ready to add</span><b>{{ crate::ui::count(added) }}</b><span>{% if added == 1 %}transaction{% else %}transactions{% endif %}</span></div>
+        {% if added + skipped > 0 %}<progress class="share" value="{{ added }}" max="{{ added + skipped }}" aria-hidden="true"></progress>{% endif %}
+        <div class="legend">
+          <div><i class="new"></i><span>New</span><strong>{{ crate::ui::count(added) }}</strong></div>
+          <div><i></i><span>Already here, skipped</span><strong>{{ crate::ui::count(skipped) }}</strong></div>
+        </div>
+      </section>
+      <p class="aside-note">Importing the same file twice won’t add anything twice.</p>
+      <noscript><button class="btn">Check again after a change</button></noscript>
+    </aside>
+  </div>
+  {% if let Some(text) = problem %}<div role="alert">{% call p::problem("review-problem", text) %}{% endcall %}</div>{% endif %}
+  <div class="footer">
+    <button class="btn" form="cancel">Back</button>
+    <button class="btn pri mid" name="go" value="yes">{% if added > 0 %}Import {{ crate::ui::count(added) }}{% else if problem.is_some() %}Import{% else %}Finish{% endif %}{{ crate::ui::icon("arrow", 18, 2.2) }}</button>
+  </div>
+</form>
+<form id="cancel" method="post" action="/import/{{ file.id }}/cancel"><input type="hidden" name="csrf" value="{{ shell.csrf }}"></form>
+{% endblock %}
