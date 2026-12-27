@@ -606,15 +606,19 @@ label.check-row, .check-row label { cursor: pointer; }
 .plot .strong { font-size: 15px; font-weight: 600; fill: var(--fg); }
 .plot .is-answer .strong { fill: var(--a); }
 .plot .if-narrow { display: none; }
-.days { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(64px, 1fr); }
-.days li { contain: inline-size; padding: 10px 6px 0 0; font-size: 13px; line-height: 1.35; color: var(--mut); overflow-wrap: break-word; }
+.days { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(66px, 1fr); }
+.days li { position: relative; contain: inline-size; padding: 10px 4px 0 0; font-size: 13px; line-height: 1.35; color: var(--mut); }
 .days b { display: block; margin-top: 6px; font-size: 14px; font-weight: 600; color: var(--fg); white-space: nowrap; }
 .days .now > span { font-weight: 600; color: var(--a); }
-.pip { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; }
-.pip.bills, h2 .bills { background: var(--bills); }
-.pip.debt, h2 .debt, h3 .debt { background: var(--debt); }
+.marks { display: flex; align-items: center; gap: 3px; height: 20px; margin-top: 6px; white-space: nowrap; }
+.marks span { flex: none; }
+.marks .bills { color: var(--bills); }
+.marks .debt { color: var(--debt); }
+.marks .save { color: var(--save); }
+h2 .bills { background: var(--bills); }
+h2 .debt, h3 .debt { background: var(--debt); }
 h3 .debt2 { background: var(--debt2); }
-.pip.save, h2 .save { background: var(--save); }
+h2 .save { background: var(--save); }
 .piles { display: grid; grid-template-columns: 348px minmax(0, 1fr); align-items: start; gap: 48px; }
 .pile-side { display: flex; flex-direction: column; gap: 44px; min-width: 0; }
 .piles section, .list section, .aside section { display: flex; flex-direction: column; gap: 10px; min-width: 0; }

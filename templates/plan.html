@@ -71,7 +71,7 @@
         {% for t in l.tags %}<text x="{{ t.x }}" y="{{ t.y }}" text-anchor="{{ t.anchor }}"{% if !t.class.is_empty() %} class="{{ t.class }}"{% endif %}>{% if let Some(title) = t.title %}<tspan class="strong" x="{{ t.x }}" dx="{{ t.dx }}">{{ title }}</tspan>{% endif %}{% if let Some(words) = t.words %}<tspan x="{{ t.x }}" dx="{{ t.dx }}"{% if t.title.is_some() %} dy="18"{% endif %}>{{ words }}</tspan>{% endif %}</text>{% endfor %}
       </svg>
       {% endif %}
-      <ol class="days">{% for d in runway.days %}<li{% if d.is_today %} class="now" data-today{% endif %}><span>{{ d.label }}</span>{% if let Some((sum, pile, names)) = d.out %}<b><i class="pip {{ pile.name() }}"></i>{{ sum }}</b>{{ names }}{% endif %}</li>{% endfor %}</ol>
+      <ol class="days">{% for d in runway.days %}<li{% if d.is_today %} class="now" data-today{% endif %}><span>{{ d.label }}</span>{% if let Some(out) = d.out %}<b>{{ out.sum }}</b><span class="unseen">{{ out.words }}</span><span class="marks" aria-hidden="true">{% for m in out.icons %}<span class="{{ m.pile.name() }}" title="{{ m.words }}">{{ crate::ui::icon(m.look, 17, 1.9) }}</span>{% endfor %}{% if let Some((count, words)) = out.more %}<span title="{{ words }}">+{{ count }}</span>{% endif %}</span>{% endif %}</li>{% endfor %}</ol>
     </div></div>
   </section>
   <div class="piles">
@@ -160,7 +160,7 @@
         {% for c in loans %}
         <article class="pan wide" id="card-{{ c.id }}-part" aria-label="{{ c.name }}">
           <div class="homes">
-            <div class="loan"><div class="pan-head"><h3><span class="ic">{{ crate::ui::icon(c.icon(), 20, 1.8) }}</span><a class="plain" href="/accounts/{{ c.id }}">{{ c.name }}</a></h3>{% call rate(c) %}{% endcall %}</div>{% call balance(c) %}{% endcall %}{% if c.can_have_home && is_now() %}<div>{% call edit(c.id, "Add property value") %}{% endcall %}</div>{% endif %}</div>
+            <div class="loan"><div class="pan-head"><h3><span class="ic">{{ crate::ui::icon(c.look, 20, 1.8) }}</span><a class="plain" href="/accounts/{{ c.id }}">{{ c.name }}</a></h3>{% call rate(c) %}{% endcall %}</div>{% call balance(c) %}{% endcall %}{% if c.can_have_home && is_now() %}<div>{% call edit(c.id, "Add property value") %}{% endcall %}</div>{% endif %}</div>
             <div class="loan">{% call pay_loan(c) %}{% endcall %}</div>
           </div>
           {% call loan_details(c) %}{% endcall %}

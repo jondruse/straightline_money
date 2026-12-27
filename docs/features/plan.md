@@ -38,7 +38,9 @@ The chart shows the balance of your checking accounts for each day of the pay pe
 - The dashed line is the money that the plan does not use, such as money from before the payday.
 - The space between the last two lines is the amount that is safe to spend.
 
-Below the chart, each day shows what goes out. A blue dot is for bills, a red or orange dot is for cards and loans, and a green dot is for savings. If more than one group has a payment on the same day, the dot shows the largest payment.
+Below the chart, each day shows the total that goes out, and an icon for each payment. A blue icon is for bills, a red or orange icon is for cards and loans, and a green icon is for savings.
+
+The icon for the largest payment is first. If a day has more than three payments, a number shows how many more there are. To see the name and the amount of a payment, point to its icon. The names are also in the groups below the chart.
 
 If a payment has no due day, the chart shows it on the last day. If Straightline does not know a balance, the page shows the days without the lines.
 
@@ -187,6 +189,7 @@ If the result is less than the plan has, Straightline uses the smaller amount. *
 - Decision: [One look for all pages, with colors that each person selects](../decisions/0014-one-look-with-choices.md)
 - Decision: [Plan replaces Overview, and each person has a menu](../decisions/0015-one-first-page.md)
 - Decision: [Count loan payments as spending](../decisions/0008-transfers-and-loan-payments.md)
+- Changelog: [Icons below the chart on Plan](../changelog/2026-12-27-plan-chart-icons.md)
 - Changelog: [A new look](../changelog/2026-12-27-new-look.md)
 - Changelog: [Loans in the plan, and an Income page](../changelog/2026-12-27-loans-and-income.md)
 - Changelog: [A new Plan page](../changelog/2026-12-27-new-plan-page.md)

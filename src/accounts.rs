@@ -177,19 +177,24 @@ impl Listed {
 
     /// The name of its icon.
     pub fn look(&self) -> &'static str {
-        let name = self.name.to_lowercase();
-        let mut words = name.split(|c: char| !c.is_alphanumeric());
-        let is_car = words.any(|w| matches!(w, "car" | "auto" | "truck" | "vehicle" | "van"));
-        match self.kind {
-            Kind::Loan | Kind::Property if is_car => "car",
-            Kind::Checking => "budget",
-            Kind::Savings => "shield",
-            Kind::CreditCard => "card",
-            Kind::Loan => "bank",
-            Kind::CreditLine => "key",
-            Kind::Mortgage | Kind::Property => "home",
-            Kind::Other => "other",
-        }
+        look(self.kind, &self.name)
+    }
+}
+
+/// The name of the icon for an account of this kind with this name.
+pub fn look(kind: Kind, name: &str) -> &'static str {
+    let name = name.to_lowercase();
+    let mut words = name.split(|c: char| !c.is_alphanumeric());
+    let is_car = words.any(|w| matches!(w, "car" | "auto" | "truck" | "vehicle" | "van"));
+    match kind {
+        Kind::Loan | Kind::Property if is_car => "car",
+        Kind::Checking => "budget",
+        Kind::Savings => "shield",
+        Kind::CreditCard => "card",
+        Kind::Loan => "bank",
+        Kind::CreditLine => "key",
+        Kind::Mortgage | Kind::Property => "home",
+        Kind::Other => "other",
     }
 }
 

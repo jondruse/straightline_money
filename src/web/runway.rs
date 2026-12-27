@@ -4,6 +4,7 @@
 use jiff::{ToSpan, civil::Date};
 
 use crate::{
+    accounts,
     money::Money,
     plan::{Allocated, Period},
     ui,
@@ -13,8 +14,8 @@ use crate::{
 const HEIGHT: f64 = 300.0;
 /// The room that two lines of words need.
 const WORDS: f64 = 46.0;
-/// How many names to show for one day.
-const NAMES: usize = 2;
+/// How many icons fit below one day.
+const ICONS: usize = 3;
 
 /// What a payment is for, with the name of its color in the styles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +39,7 @@ struct Out {
     day: Date,
     minor: i64,
     name: String,
+    look: String,
     pile: Pile,
 }
 
@@ -47,6 +49,7 @@ impl Out {
             day: a.day,
             minor: a.minor,
             name: a.name.clone(),
+            look: a.look.clone(),
             pile,
         }
     }
@@ -56,8 +59,26 @@ pub struct Day {
     /// "Today", "Tue 29", or "Jan 1" on the first day of a month.
     pub label: String,
     pub is_today: bool,
-    /// What goes out: how much, for what, and the names.
-    pub out: Option<(String, Pile, String)>,
+    pub out: Option<Going>,
+}
+
+/// What goes out on one day.
+pub struct Going {
+    pub sum: String,
+    /// The largest first.
+    pub icons: Vec<Mark>,
+    /// How many have no room for an icon, and their words.
+    pub more: Option<(usize, String)>,
+    /// All the words, for people who can't see the icons.
+    pub words: String,
+}
+
+/// One payment, as an icon in the color of its group.
+pub struct Mark {
+    pub look: String,
+    pub pile: Pile,
+    /// Its name and amount.
+    pub words: String,
 }
 
 /// Words in the drawing.
@@ -102,22 +123,26 @@ fn open(now: &Period) -> Vec<Out> {
             day: card.next_due().unwrap_or(now.end),
             minor: card.to_send(),
             name: card.name.clone(),
+            look: "card".into(),
             pile: Pile::Debt,
         });
     }
     for loan in &now.loans {
+        let look = accounts::look(loan.kind, &loan.name);
         let payments = loan.payments.iter().filter(is_open);
         let regular = payments
             .clone()
             .fold(0_i64, |s, a| s.saturating_add(a.minor));
         all.extend(payments.map(|a| Out {
             name: loan.name.clone(),
+            look: look.into(),
             ..Out::of(a, Pile::Debt)
         }));
         all.push(Out {
             day: loan.next_due().unwrap_or(now.end),
             minor: loan.to_send().saturating_sub(regular),
             name: loan.name.clone(),
+            look: look.into(),
             pile: Pile::Debt,
         });
     }
@@ -127,6 +152,7 @@ fn open(now: &Period) -> Vec<Out> {
             rest = rest.saturating_sub(a.minor);
             all.push(Out {
                 name: fund.goal.name.clone(),
+                look: "goal".into(),
                 ..Out::of(a, Pile::Save)
             });
         }
@@ -137,15 +163,16 @@ fn open(now: &Period) -> Vec<Out> {
     }
     let waiting = now.funds.iter().filter(|f| !f.is_covered);
     let mut waiting = waiting.filter(|f| f.planned() > f.moved().max(0));
-    let name = match (waiting.next(), waiting.next()) {
-        (Some(only), None) => only.goal.name.clone(),
-        _ => "Savings".into(),
+    let (name, look) = match (waiting.next(), waiting.next()) {
+        (Some(only), None) => (only.goal.name.clone(), "goal"),
+        _ => ("Savings".into(), "shield"),
     };
     // Without this, the line would not end at what the plan says is left.
     all.push(Out {
         day: now.end,
         minor: rest,
         name,
+        look: look.into(),
         pile: Pile::Save,
     });
     all.retain(|out| out.minor != 0);
@@ -158,12 +185,14 @@ fn paid(now: &Period) -> Vec<Out> {
     let loans = now.loans.iter().flat_map(|loan| {
         loan.payments.iter().map(|a| Out {
             name: loan.name.clone(),
+            look: accounts::look(loan.kind, &loan.name).into(),
             ..Out::of(a, Pile::Debt)
         })
     });
     let funds = now.funds.iter().flat_map(|fund| {
         fund.moves.iter().map(|a| Out {
             name: fund.goal.name.clone(),
+            look: "goal".into(),
             ..Out::of(a, Pile::Save)
         })
     });
@@ -173,31 +202,13 @@ fn paid(now: &Period) -> Vec<Out> {
 
 fn day_of(now: &Period, day: Date, today: Date, outs: &[Out]) -> Day {
     // What is late can go out today.
-    let mut mine: Vec<&Out> = outs
-        .iter()
-        .filter(|out| {
-            if day == today {
-                out.day <= day
-            } else {
-                out.day == day
-            }
-        })
-        .collect();
-    mine.sort_by_key(|out| out.minor.saturating_neg());
-    let mut names: Vec<&str> = Vec::new();
-    for out in &mine {
-        if !names.contains(&out.name.as_str()) {
-            names.push(&out.name);
+    let mine = outs.iter().filter(|out| {
+        if day == today {
+            out.day <= day
+        } else {
+            out.day == day
         }
-    }
-    let more = names.len().saturating_sub(NAMES);
-    let mut words = names[..names.len() - more].join(", ");
-    if more > 0 {
-        words += &format!(" and {more} more");
-    }
-    let sum = mine
-        .iter()
-        .fold(0_i64, |s, out| s.saturating_add(out.minor));
+    });
     let label = if day == today {
         "Today".into()
     } else if day.day() == 1 {
@@ -208,10 +219,50 @@ fn day_of(now: &Period, day: Date, today: Date, outs: &[Out]) -> Day {
     Day {
         label,
         is_today: day == today,
-        out: mine
-            .first()
-            .map(|out| (ui::whole(now.money(sum)), out.pile, words)),
+        out: going(now, mine),
     }
+}
+
+fn going<'a>(now: &Period, outs: impl Iterator<Item = &'a Out>) -> Option<Going> {
+    // A loan with an additional payment is one thing, with one icon.
+    let mut mine: Vec<(&Out, i64)> = Vec::new();
+    for out in outs {
+        match mine
+            .iter_mut()
+            .find(|(o, _)| o.name == out.name && o.pile == out.pile)
+        {
+            Some((_, sum)) => *sum = sum.saturating_add(out.minor),
+            None => mine.push((out, out.minor)),
+        }
+    }
+    if mine.is_empty() {
+        return None;
+    }
+    mine.sort_by_key(|(_, minor)| minor.saturating_neg());
+    let sum = mine.iter().fold(0_i64, |s, (_, m)| s.saturating_add(*m));
+    let mut icons: Vec<Mark> = mine
+        .iter()
+        .map(|(out, minor)| Mark {
+            look: out.look.clone(),
+            pile: out.pile,
+            words: format!("{}, {}", out.name, now.money(*minor)),
+        })
+        .collect();
+    let join = |marks: &[Mark]| {
+        let words: Vec<&str> = marks.iter().map(|mark| mark.words.as_str()).collect();
+        words.join("; ")
+    };
+    let words = join(&icons);
+    let more = (icons.len() > ICONS).then(|| {
+        let rest = icons.split_off(ICONS - 1);
+        (rest.len(), join(&rest))
+    });
+    Some(Going {
+        sum: ui::whole(now.money(sum)),
+        icons,
+        more,
+        words,
+    })
 }
 
 /// A line with a step for each day, from the day with this number on.
@@ -426,6 +477,8 @@ fn largest_step(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use jiff::civil::date;
 
     use super::*;
@@ -452,11 +505,47 @@ mod tests {
 
         let runway = Runway::new(&now, today, true);
         assert_eq!(runway.days.iter().filter(|day| day.is_today).count(), 1);
+
+        // Each payment has its own icon, or is in the number after them.
+        let mut shown = 0;
+        for going in runway.days.iter().filter_map(|day| day.out.as_ref()) {
+            let more = going.more.as_ref().map_or(0, |more| more.0);
+            assert!(going.icons.len() + usize::from(more > 0) <= ICONS);
+            assert_ne!(more, 1);
+            shown += going.icons.len() + more;
+        }
+        let names: HashSet<(Date, String)> = open(&now)
+            .into_iter()
+            .map(|out| (out.day.max(today), out.name))
+            .collect();
+        assert_eq!(shown, names.len());
+        let first = |name: &str| {
+            let all = runway.days.iter().filter_map(|day| day.out.as_ref());
+            let mut marks = all.flat_map(|going| &going.icons);
+            marks.find(|m| m.words.starts_with(name)).map(|m| &*m.look)
+        };
+        assert_eq!(first("Home Loan"), Some("home"));
+        assert_eq!(first("Car Loan"), Some("car"));
         let lines = runway.lines.unwrap();
         assert_eq!(lines.width, runway.days.len() * 100);
         let answer = lines.tags.iter().find(|tag| tag.class == "is-answer");
         let words = format!("{} left", now.money(now.left()));
         assert_eq!(answer.unwrap().title.as_deref(), Some(words.as_str()));
+
+        // Two payments for one loan have one icon. What has no room is a number.
+        let out = |name: &str, minor| Out {
+            day: today,
+            minor,
+            name: name.into(),
+            look: "repeat".into(),
+            pile: Pile::Bills,
+        };
+        let four = [out("A", 100), out("B", 300), out("C", 200), out("D", 400)];
+        let again = [out("A", 500)];
+        let day = going(&now, four.iter().chain(&again)).unwrap();
+        assert_eq!(day.icons.len(), 2);
+        assert_eq!(day.icons[0].words, "A, $6.00");
+        assert_eq!(day.more, Some((2, "B, $3.00; C, $2.00".into())));
 
         // An earlier one is over, so nothing comes after it.
         let (earlier, ..) = plan.from(plan.from(None).1.map(|before| before.0));

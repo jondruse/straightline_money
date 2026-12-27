@@ -358,7 +358,7 @@ struct LoanView {
     id: i64,
     name: String,
     is_line: bool,
-    is_mortgage: bool,
+    look: &'static str,
     balance: Option<Money>,
     rate: Option<String>,
     borrowed: Money,
@@ -377,12 +377,6 @@ struct LoanView {
     send_label: String,
     send_notes: Vec<String>,
     details: Option<(Details, Problems)>,
-}
-
-impl LoanView {
-    fn icon(&self) -> &'static str {
-        if self.is_mortgage { "housing" } else { "bank" }
-    }
 }
 
 /// A house with all its loans.
@@ -525,7 +519,7 @@ impl LoanView {
             id: loan.id,
             name: loan.name.clone(),
             is_line: loan.kind == Kind::CreditLine,
-            is_mortgage: loan.kind == Kind::Mortgage,
+            look: accounts::look(loan.kind, &loan.name),
             balance: loan.owed.map(|minor| now.money(minor)),
             rate: loan.plan.rate.map(rate_words),
             borrowed: now.money(loan.borrowed),
