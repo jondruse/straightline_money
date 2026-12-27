@@ -2,12 +2,18 @@ use std::{fs, io::Write, path::Path};
 
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use chacha20poly1305::{
+    KeyInit, XChaCha20Poly1305, XNonce,
+    aead::{Aead, Payload},
+};
 
 use crate::{auth, db};
 
 const PREFIX: &str = "slk1_";
 
-/// The key that will encrypt bank connections. It has no `Debug`, so it can't be logged by accident.
+const NONCE_BYTES: usize = 24;
+
+/// The key that encrypts bank connections. It has no `Debug`, so it can't be logged by accident.
 pub struct Key(String);
 
 impl Key {
@@ -42,6 +48,40 @@ impl Key {
         Ok(Self(text.to_owned()))
     }
 
+    fn cipher(&self) -> XChaCha20Poly1305 {
+        let bytes = URL_SAFE_NO_PAD
+            .decode(&self.0[PREFIX.len()..])
+            .expect("the key was checked when it was read");
+        XChaCha20Poly1305::new_from_slice(&bytes).expect("the key is 32 bytes")
+    }
+
+    /// Encrypts a secret. Only the same key and the same `purpose` open it again.
+    pub fn seal(&self, purpose: &str, secret: &str) -> Result<Vec<u8>> {
+        let mut nonce = [0; NONCE_BYTES];
+        getrandom::fill(&mut nonce)?;
+        let payload = Payload {
+            msg: secret.as_bytes(),
+            aad: purpose.as_bytes(),
+        };
+        let sealed = self
+            .cipher()
+            .encrypt(&XNonce::from(nonce), payload)
+            .ok()
+            .context("could not encrypt a secret")?;
+        Ok([&nonce[..], &sealed].concat())
+    }
+
+    /// Returns nothing if it was sealed with a different key, or was changed.
+    pub fn open(&self, purpose: &str, sealed: &[u8]) -> Option<String> {
+        let (nonce, msg) = sealed.split_first_chunk::<NONCE_BYTES>()?;
+        let payload = Payload {
+            msg,
+            aad: purpose.as_bytes(),
+        };
+        let secret = self.cipher().decrypt(&XNonce::from(*nonce), payload).ok()?;
+        String::from_utf8(secret).ok()
+    }
+
     /// For the one setup screen that shows the key.
     pub fn reveal(&self) -> &str {
         &self.0
@@ -66,6 +106,21 @@ mod tests {
             let mode = fs::metadata(&path).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
         }
+    }
+
+    #[test]
+    fn only_the_same_key_and_purpose_open_a_secret() {
+        let new = || Key(format!("{PREFIX}{}", auth::random_token()));
+        let (key, other) = (new(), new());
+        let sealed = key.seal("a", "a secret").unwrap();
+        assert_eq!(key.open("a", &sealed).unwrap(), "a secret");
+        assert_ne!(sealed, key.seal("a", "a secret").unwrap());
+        assert!(key.open("b", &sealed).is_none());
+        assert!(other.open("a", &sealed).is_none());
+        assert!(key.open("a", &sealed[..20]).is_none());
+        let mut changed = sealed;
+        *changed.last_mut().unwrap() ^= 1;
+        assert!(key.open("a", &changed).is_none());
     }
 
     #[test]

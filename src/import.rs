@@ -30,6 +30,9 @@ pub struct Statement {
     pub transactions: Vec<Incoming>,
     /// What the account held at the end of a day.
     pub balance: Option<(Date, Money)>,
+    /// Set if these are all the transactions there are since that day, so that a pending one
+    /// that is missing must be gone.
+    pub complete_since: Option<Date>,
 }
 
 /// One transaction, as a provider sent it.
@@ -75,6 +78,7 @@ pub async fn import_in(
         source,
         transactions: batch,
         balance,
+        complete_since,
     } = statement;
     for new in batch {
         ensure!(!new.provider_id.is_empty(), "a transaction has no ID");
@@ -90,10 +94,10 @@ pub async fn import_in(
     for new in batch {
         let mut existing = find_by_id(db, account_id, &new.provider_id).await?;
         if existing.is_none() {
-            existing = find_pending(db, account_id, new, &ids).await?;
+            existing = find_pending(db, account_id, new, &ids, *complete_since).await?;
         }
         if existing.is_none() {
-            existing = find_elsewhere(db, account_id, new, source.name).await?;
+            existing = find_elsewhere(db, account_id, new, source).await?;
         }
         let id = match existing {
             Some(id) => {
@@ -119,6 +123,9 @@ pub async fn import_in(
                 .await?;
         }
     }
+    if let Some(since) = complete_since {
+        drop_missing(db, account_id, &ids, *since).await?;
+    }
     categories::sort(db, Some(account_id)).await?;
     transfers::find(db).await?;
     if let Some((day, amount)) = *balance
@@ -132,24 +139,32 @@ pub async fn import_in(
 /// Finds the same transaction from a different source, such as a CSV file and then an OFX file.
 /// Descriptions differ between sources, so the day and amount decide. Each entry matches one
 /// record per source at most, so two equal purchases on one day stay two.
+///
+/// A synced transaction may differ by a day because of time zones, or by a few if the
+/// description is the same, because some files have the day of purchase and not of posting.
 async fn find_elsewhere(
     db: &mut SqliteConnection,
     account_id: i64,
     new: &Incoming,
-    source: &str,
+    source: &Source,
 ) -> sqlx::Result<Option<i64>> {
     sqlx::query_scalar(
         "SELECT id FROM transactions
-         WHERE account_id = ?1 AND amount = ?2 AND day = ?3 AND NOT EXISTS (
-             SELECT 1 FROM imported_records
-             WHERE transaction_id = transactions.id AND source = ?4)
-         ORDER BY description = ?5 COLLATE NOCASE DESC, id LIMIT 1",
+         WHERE account_id = ?1 AND amount = ?2 AND gone_at IS NULL
+             AND (day = ?3 OR (?6 = 1 AND abs(julianday(day) - julianday(?3)) <=
+                 CASE WHEN description = ?5 COLLATE NOCASE THEN 4 ELSE 1 END))
+             AND NOT EXISTS (
+                 SELECT 1 FROM imported_records
+                 WHERE transaction_id = transactions.id AND source = ?4)
+         ORDER BY abs(julianday(day) - julianday(?3)), description = ?5 COLLATE NOCASE DESC, id
+         LIMIT 1",
     )
     .bind(account_id)
     .bind(new.amount.minor)
     .bind(new.day.to_string())
-    .bind(source)
+    .bind(source.name)
     .bind(&new.description)
+    .bind(source.updates)
     .fetch_optional(db)
     .await
 }
@@ -170,28 +185,31 @@ async fn find_by_id(
 }
 
 /// Some banks give a transaction a new ID when it posts. This finds the pending one it was:
-/// same amount and description, at most a few days earlier.
+/// same amount and description, at most a few days earlier. The description may be different
+/// too if the pending one has disappeared.
 async fn find_pending(
     db: &mut SqliteConnection,
     account_id: i64,
     new: &Incoming,
     batch_ids: &HashSet<&str>,
+    complete_since: Option<Date>,
 ) -> sqlx::Result<Option<i64>> {
     if new.pending {
         return Ok(None);
     }
     let candidates: Vec<(i64, String)> = sqlx::query_as(
         "SELECT id, provider_id FROM transactions
-         WHERE account_id = ? AND pending = 1 AND amount = ? AND provider_id IS NOT NULL
-           AND description = ? COLLATE NOCASE
-           AND julianday(?) - julianday(day) BETWEEN 0 AND ?
-         ORDER BY day, id",
+         WHERE account_id = ?1 AND pending = 1 AND amount = ?2 AND provider_id IS NOT NULL
+           AND (description = ?5 COLLATE NOCASE OR gone_at IS NOT NULL OR day >= ?6)
+           AND julianday(?3) - julianday(day) BETWEEN 0 AND ?4
+         ORDER BY description = ?5 COLLATE NOCASE DESC, day, id",
     )
     .bind(account_id)
     .bind(new.amount.minor)
-    .bind(&new.description)
     .bind(new.day.to_string())
     .bind(DAYS_TO_POST)
+    .bind(&new.description)
+    .bind(complete_since.map(|d| d.to_string()))
     .fetch_all(db)
     .await?;
     // If the provider still sends the pending one under its own ID, it is a different purchase.
@@ -221,12 +239,15 @@ async fn insert(db: &mut SqliteConnection, account_id: i64, new: &Incoming) -> s
 
 /// Takes over the provider's changes, and says whether there were any.
 /// A posted transaction never goes back to pending, so late pending copies are ignored.
+/// A pending one never moves to a later day, because some banks send no day until it posts.
 async fn update(db: &mut SqliteConnection, id: i64, new: &Incoming) -> sqlx::Result<bool> {
     let changed = sqlx::query(
         "UPDATE transactions
-         SET provider_id = ?1, day = ?2, amount = ?3, description = ?4, pending = ?5
+         SET provider_id = ?1, day = CASE WHEN ?5 = 1 THEN MIN(day, ?2) ELSE ?2 END, amount = ?3,
+             description = ?4, pending = ?5, gone_at = NULL
          WHERE id = ?6 AND (pending = 1 OR ?5 = 0)
-           AND (provider_id, day, amount, description, pending) IS NOT (?1, ?2, ?3, ?4, ?5)",
+           AND ((provider_id, amount, description, pending) IS NOT (?1, ?3, ?4, ?5)
+               OR day <> CASE WHEN ?5 = 1 THEN MIN(day, ?2) ELSE ?2 END OR gone_at IS NOT NULL)",
     )
     .bind(&new.provider_id)
     .bind(new.day.to_string())
@@ -237,6 +258,36 @@ async fn update(db: &mut SqliteConnection, id: i64, new: &Incoming) -> sqlx::Res
     .execute(db)
     .await?;
     Ok(changed.rows_affected() > 0)
+}
+
+/// Hides pending transactions that the bank no longer has. Holds at hotels and gas stations
+/// often end like this.
+async fn drop_missing(
+    db: &mut SqliteConnection,
+    account_id: i64,
+    batch_ids: &HashSet<&str>,
+    since: Date,
+) -> sqlx::Result<()> {
+    let pending: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT id, provider_id FROM transactions
+         WHERE account_id = ? AND pending = 1 AND gone_at IS NULL AND day >= ?
+             AND provider_id IS NOT NULL",
+    )
+    .bind(account_id)
+    .bind(since.to_string())
+    .fetch_all(&mut *db)
+    .await?;
+    for (id, _) in pending
+        .iter()
+        .filter(|(_, p)| !batch_ids.contains(p.as_str()))
+    {
+        sqlx::query("UPDATE transactions SET gone_at = ? WHERE id = ?")
+            .bind(now())
+            .bind(id)
+            .execute(&mut *db)
+            .await?;
+    }
+    Ok(())
 }
 
 async fn keep_record(

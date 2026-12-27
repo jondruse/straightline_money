@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod bank;
+
 use std::{collections::BTreeMap, sync::Arc};
 
 use axum::{
@@ -8,7 +10,7 @@ use axum::{
     http::{HeaderMap, Request, StatusCode, header},
 };
 use http_body_util::BodyExt;
-use straightline::{config::Config, db, key::Key, web};
+use straightline::{config::Config, db, key::Key, simplefin::Client, web};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
@@ -38,7 +40,9 @@ impl Server {
         let config = config(&dir);
         let pool = db::open(&config).await.unwrap();
         let key = Key::load_or_create(&config.key_file).unwrap();
-        let app = web::App::new(config, pool, key).await.unwrap();
+        let app = web::App::with_client(config, pool, key, Client::for_tests())
+            .await
+            .unwrap();
         Self { app, dir }
     }
 

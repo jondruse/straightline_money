@@ -23,7 +23,7 @@ pub const FLOW: &str = "CASE
 
 const FROM: &str = " FROM transactions t JOIN accounts a ON a.id = t.account_id
     LEFT JOIN categories c ON c.id = t.category_id
-    WHERE a.tracked = 1";
+    WHERE a.tracked = 1 AND t.gone_at IS NULL";
 
 pub const PER_PAGE: usize = 50;
 
@@ -249,9 +249,12 @@ pub async fn totals(db: &SqlitePool, filter: &Filter) -> Result<(usize, usize, V
 
 /// The months that have transactions, newest first, such as 2026-12.
 pub async fn months(db: &SqlitePool) -> sqlx::Result<Vec<String>> {
-    sqlx::query_scalar("SELECT DISTINCT substr(day, 1, 7) FROM transactions ORDER BY 1 DESC")
-        .fetch_all(db)
-        .await
+    sqlx::query_scalar(
+        "SELECT DISTINCT substr(day, 1, 7) FROM transactions
+         WHERE gone_at IS NULL ORDER BY 1 DESC",
+    )
+    .fetch_all(db)
+    .await
 }
 
 /// What a person can decide about a transaction.
@@ -305,7 +308,7 @@ pub async fn decide(db: &SqlitePool, id: i64, decision: Decision) -> sqlx::Resul
 pub async fn would_change(db: &SqlitePool, text: &str, category_id: i64) -> sqlx::Result<i64> {
     sqlx::query_scalar(
         "SELECT COUNT(*) FROM transactions
-         WHERE instr(lower(description), lower(?)) > 0 AND category_by IS NOT 'person'
+         WHERE gone_at IS NULL AND instr(lower(description), lower(?)) > 0 AND category_by IS NOT 'person'
              AND is_transfer = 0 AND category_id IS NOT ?",
     )
     .bind(text)

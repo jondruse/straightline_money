@@ -1,0 +1,1 @@
+{% if token_status == TokenStatus::Good %}<span class="badge good">{{ crate::ui::icon("check", 13, 2.5) }}Looks like a SimpleFIN token</span>{% else if token_status == TokenStatus::Bad %}<span class="badge warn">{{ crate::ui::icon("alert", 13, 2.5) }}This doesn’t look complete</span>{% endif %}

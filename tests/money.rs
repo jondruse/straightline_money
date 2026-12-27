@@ -64,6 +64,7 @@ async fn save_from(
         source: Source { name, updates },
         transactions: batch.to_vec(),
         balance: None,
+        complete_since: None,
     };
     import::import(db, account, &statement).await
 }

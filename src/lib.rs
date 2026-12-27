@@ -10,6 +10,8 @@ pub mod household;
 pub mod import;
 pub mod key;
 pub mod money;
+pub mod simplefin;
+pub mod sync;
 pub mod transactions;
 pub mod transfers;
 pub mod ui;

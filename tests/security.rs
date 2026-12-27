@@ -42,8 +42,26 @@ async fn private_pages_need_a_login() {
     let server = Server::start().await;
     server.ready().await;
     let mut visitor = server.browser();
-    for path in ["/", "/household", "/setup/server", "/setup/household"] {
+    for path in [
+        "/",
+        "/household",
+        "/setup/server",
+        "/setup/household",
+        "/import",
+        "/transactions",
+        "/categories",
+        "/accounts",
+        "/connect",
+    ] {
         assert_eq!(visitor.get(path).await.location(), "/sign-in", "{path}");
+    }
+    for path in [
+        "/connect",
+        "/connections/1/sync",
+        "/connections/1/disconnect",
+    ] {
+        let page = visitor.submit("/sign-in", path, &[("token", "x")]).await;
+        assert_eq!(page.location(), "/sign-in", "{path}");
     }
     let invite = [("name", "Mallory")];
     let page = visitor

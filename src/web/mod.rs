@@ -4,6 +4,7 @@
 //! - Anything that isn't a plain read needs a CSRF token (`check_forms`).
 //! - Everything in `private` needs a login (`require_login`).
 
+mod accounts;
 mod address;
 mod assets;
 mod categories;
@@ -33,6 +34,8 @@ use crate::{
     config::Config,
     db, files, household as people,
     key::Key,
+    simplefin::Client,
+    sync::Syncer,
 };
 
 const SESSION_COOKIE: &str = "straightline_session";
@@ -47,13 +50,24 @@ pub struct App {
     pub db: SqlitePool,
     /// Present only while nobody has a login. A new one is made at each start.
     pub setup_code: Option<String>,
-    key: Key,
+    pub syncer: Arc<Syncer>,
+    key: Arc<Key>,
     passwords: Passwords,
     throttle: Throttle,
 }
 
 impl App {
     pub async fn new(config: Config, db: SqlitePool, key: Key) -> anyhow::Result<Arc<Self>> {
+        Self::with_client(config, db, key, Client::default()).await
+    }
+
+    pub async fn with_client(
+        config: Config,
+        db: SqlitePool,
+        key: Key,
+        client: Client,
+    ) -> anyhow::Result<Arc<Self>> {
+        let key = Arc::new(key);
         // Sorts what came in before this version knew how.
         let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
         crate::categories::sort(&mut tx, None).await?;
@@ -62,6 +76,7 @@ impl App {
         let setup_code = (!people::has_users(&db).await?).then(auth::random_code);
         Ok(Arc::new(Self {
             config,
+            syncer: Arc::new(Syncer::new(db.clone(), key.clone(), client)),
             db,
             setup_code,
             key,
@@ -89,6 +104,16 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/import", get(import::choose).post(import::upload))
         .route("/import/{id}", get(import::review).post(import::submit))
         .route("/import/{id}/cancel", post(import::cancel))
+        .route("/accounts", get(accounts::page))
+        .route("/accounts/{id}", post(accounts::change))
+        .route("/accounts/{id}/merge", post(accounts::merge))
+        .route(
+            "/connect",
+            get(accounts::connect_page).post(accounts::connect),
+        )
+        .route("/connect/check", post(accounts::check_token))
+        .route("/connections/{id}/sync", post(accounts::sync_now))
+        .route("/connections/{id}/disconnect", post(accounts::disconnect))
         .route("/transactions", get(transactions::list))
         .route(
             "/transactions/{id}",

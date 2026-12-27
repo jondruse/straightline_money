@@ -2,7 +2,7 @@
 
 An open source, self-hosted money tracker. One small binary, one SQLite file, and no telemetry.
 
-This is an early build. So far it has the server, household logins and invites. There is no bank data yet.
+This is an early build. So far it has household logins, bank sync, file import, transactions, categories and rules. Budgets, bills and reports are still to come.
 
 ## Run it
 
@@ -17,6 +17,23 @@ docker compose logs straightline
 ```
 
 Straightline speaks plain HTTP. For HTTPS, put it behind the proxy you already use, and have the proxy pass on the `Host` header and set `X-Forwarded-Proto`. If it can't pass on `Host`, set `STRAIGHTLINE_URL` to the address people use, so invite links are right.
+
+## Bring in your money
+
+- **From your bank, by itself.** [SimpleFIN](https://bridge.simplefin.org) connects to US banks for about $15 a year. Make an account there, add your banks, create a setup token and paste it at Accounts. Straightline then asks for new data once a day.
+- **From files.** Import CSV or OFX files that you download from any bank.
+
+SimpleFIN gives Straightline a link that can read your balances and transactions, and can't move money. Straightline encrypts that link with the key in `STRAIGHTLINE_KEY_FILE`. The only requests it makes to the internet are to SimpleFIN, and only after you connect it.
+
+If the key is lost, everything else still works, and Accounts says what to do. Either connect again with a new token, or put the saved key back. For that, save it in a file named `straightline.key`, then:
+
+```bash
+docker run --rm -i -v straightline_keys:/keys alpine:3.22 sh -c 'cat > /keys/straightline.key' < straightline.key
+```
+
+```bash
+docker compose restart straightline
+```
 
 ## Settings
 
@@ -73,6 +90,12 @@ To fill a new copy with a made-up household, run this before or after creating a
 cargo run -- demo
 ```
 
+To try bank sync with a fake bank, run this and paste a token that it prints. Point `STRAIGHTLINE_DATA_DIR` and `STRAIGHTLINE_KEY_FILE` at a folder you can delete:
+
+```bash
+cargo run --example fake_bank
+```
+
 CI runs these three, and all must pass:
 
 ```bash
@@ -91,6 +114,7 @@ cargo test
 - Change the database by adding a file to `migrations`. Never edit one that has been released.
 - Money is always `money::Money`: whole cents and a currency code, never a floating point number.
 - Providers add transactions only through `import::import`, which removes duplicates and keeps the original records.
+- A bank connection is a provider that returns `sync::Fetched`, like `src/simplefin.rs` does. `src/sync.rs` saves it and decides when to ask again. Never put an access link in an error or a log.
 - File formats live in `src/files`. A value that can't be read exactly is reported to the person, never guessed at or dropped in silence.
 - Use only synthetic data in the repository and tests.
 

@@ -104,7 +104,8 @@ pub async fn rules(db: &SqlitePool) -> sqlx::Result<Vec<Rule>> {
     let mut query = sqlx::QueryBuilder::<Sqlite>::new("WITH used AS (SELECT ");
     query.push(BEST_RULE);
     query.push(
-        " AS rule, COUNT(*) AS n FROM transactions t WHERE t.category_by = 'rule' GROUP BY 1)
+        " AS rule, COUNT(*) AS n FROM transactions t WHERE t.category_by = 'rule'
+             AND t.gone_at IS NULL GROUP BY 1)
          SELECT rules.id, text, name AS category, look, COALESCE(n, 0) AS used
          FROM rules JOIN categories ON categories.id = category_id
          LEFT JOIN used ON used.rule = rules.id
@@ -247,7 +248,7 @@ pub async fn unsorted(db: &SqlitePool) -> Result<Vec<Unsorted>> {
     let payees: Vec<(String, i64)> = sqlx::query_as(
         "SELECT description, COUNT(*) FROM transactions
          JOIN accounts ON accounts.id = account_id
-         WHERE category_id IS NULL AND category_by IS NULL AND is_transfer = 0 AND tracked = 1
+         WHERE gone_at IS NULL AND category_id IS NULL AND category_by IS NULL AND is_transfer = 0 AND tracked = 1
              AND accounts.kind NOT IN ('loan', 'mortgage', 'property')
          GROUP BY description",
     )

@@ -1,6 +1,6 @@
 //! Small helpers for the templates.
 
-use std::fmt;
+use std::{borrow::Borrow, fmt};
 
 use askama::filters::HtmlSafe;
 use jiff::civil::Date;
@@ -62,6 +62,12 @@ pub fn icon(name: &str, size: u8, stroke: f32) -> Icon {
         }
         "none" => r#"<path d="M5 12h14"/>"#,
         "search" => r#"<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>"#,
+        "external" => {
+            r#"<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>"#
+        }
+        "refresh" => {
+            r#"<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>"#
+        }
         "close" => r#"<path d="M18 6 6 18"/><path d="m6 6 12 12"/>"#,
         "alert" => {
             r#"<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>"#
@@ -148,6 +154,35 @@ pub fn initial(name: &str) -> String {
         .unwrap_or_default()
 }
 
+/// "FP" for First Prairie Bank
+pub fn initials(name: &str) -> String {
+    let words = name.split_whitespace();
+    let letters = words.filter_map(|w| w.chars().find(|c| c.is_alphanumeric()));
+    letters.take(2).flat_map(char::to_uppercase).collect()
+}
+
+fn span(seconds: i64) -> String {
+    match seconds {
+        ..90 => "a minute".into(),
+        90..5400 => format!("{} minutes", (seconds + 30) / 60),
+        5400..129_600 => format!("{} hours", (seconds + 1800) / 3600),
+        _ => format!("{} days", (seconds + 43_200) / 86_400),
+    }
+}
+
+/// "just now", or "3 hours ago"
+pub fn ago(moment: impl Borrow<i64>) -> String {
+    match crate::now() - moment.borrow() {
+        ..60 => "just now".into(),
+        seconds => format!("{} ago", span(seconds)),
+    }
+}
+
+/// "in 3 hours"
+pub fn until(moment: impl Borrow<i64>) -> String {
+    format!("in {}", span(moment.borrow() - crate::now()))
+}
+
 /// "Today", "Yesterday", or "Wednesday, December 23", with the year if it isn't this one.
 pub fn day_name(day: Date) -> String {
     let today = jiff::ZonedDateTime::now().date();
@@ -160,7 +195,8 @@ pub fn day_name(day: Date) -> String {
 }
 
 /// The same, shorter: "Dec 23".
-pub fn short_day(day: Date) -> String {
+pub fn short_day(day: impl Borrow<Date>) -> String {
+    let day = *day.borrow();
     let today = jiff::ZonedDateTime::now().date();
     match (today - day).get_days() {
         0 => "Today".into(),

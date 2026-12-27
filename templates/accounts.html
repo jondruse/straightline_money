@@ -1,0 +1,105 @@
+{% extends "app.html" %}
+{% block title %}Accounts{% endblock %}
+{% block at_accounts %} class="on" aria-current="page"{% endblock %}
+{% block tab_accounts %} aria-current="page"{% endblock %}
+{% macro check(id, label) %}<form method="post" action="/connections/{{ id }}/sync" data-busy="Checking…"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn">{{ crate::ui::icon("refresh", 16, 1.9) }}{{ label }}</button></form>{% endmacro %}
+{% macro open() %}<a class="btn" href="{{ simplefin }}" target="_blank" rel="noopener noreferrer">Open SimpleFIN{{ crate::ui::icon("external", 16, 1.9) }}</a>{% endmacro %}
+{% block main %}
+{% if let Some(found) = news.found %}
+<header class="lead"><h1>We found {{ crate::ui::counted(found, "account") }}</h1><p>Check the types, since SimpleFIN doesn’t send them. Switch off anything you don’t want to track.</p></header>
+{% else %}
+<header class="page-head with-action"><div><h1>Accounts</h1></div>
+  <div class="actions"><a class="btn" href="/import">{{ crate::ui::icon("file", 18, 1.9) }}Import a file</a>{% if connections.is_empty() %}<a class="btn pri" href="/connect">{{ crate::ui::icon("bank", 18, 1.9) }}Connect your banks</a>{% endif %}</div>
+</header>
+{% endif %}
+{% if let Some(checked) = news.checked %}
+{% if checked == "done" %}<div class="note done" role="status">{{ crate::ui::icon("check", 18, 2.2) }}<span>Your banks were checked just now.</span></div>
+{% else if checked == "soon" %}<div class="note" role="status">{{ crate::ui::icon("history", 18, 2.0) }}<span>You’ve checked many times today, and SimpleFIN limits that. It updates by itself once a day.</span></div>{% endif %}
+{% endif %}
+{% for c in connections %}
+{% if let Some(problem) = c.problem %}
+<section class="card issue">
+  <div class="row tall"><span class="tile warn">{{ crate::ui::icon("alert", 20, 2.0) }}</span><span class="row-words"><span>SimpleFIN</span><small>{% if let Some(at) = c.synced_at %}Last updated {{ crate::ui::ago(*at) }}{% else %}Nothing has come in yet{% endif %}</small></span><span class="badge warn">{{ crate::ui::icon("alert", 13, 2.5) }}{% if c.needs_someone() %}Needs you{% else %}Trying again{% endif %}</span></div>
+  <div class="issue-words">
+    {% if *problem == crate::sync::Problem::Locked %}<p><b>The key on this server has changed</b>The connection was locked with a different key, so it can’t be opened. Put the key you saved back in {{ key_file }} and restart, or connect again with a new token.</p>
+    {% else if *problem == crate::sync::Problem::Refused %}<p><b>SimpleFIN has turned off access</b>Someone may have disabled this connection there. Connect again with a new token to carry on. Your accounts stay as they are.</p>
+    {% else if *problem == crate::sync::Problem::Unpaid %}<p><b>SimpleFIN needs a payment</b>Your subscription there may have ended. You don’t need a new token.</p>
+    {% else if *problem == crate::sync::Problem::Unreadable %}<p><b>SimpleFIN’s answer couldn’t be read</b>We’ll try again {{ crate::ui::until(c.next_at) }}.</p>
+    {% else %}<p><b>SimpleFIN didn’t answer</b>We’ll try again {{ crate::ui::until(c.next_at) }}. If this keeps happening, check that this server can reach the internet.</p>{% endif %}
+    <div class="actions">{% if problem.needs_token() %}<a class="btn pri" href="/connect?replace={{ c.id }}">Connect again</a>{% endif %}{% call open() %}{% endcall %}{% call check(c.id, "Check again") %}{% endcall %}</div>
+  </div>
+</section>
+{% endif %}
+{% for bank in c.banks %}{% if bank.needs_sign_in %}
+<section class="card issue">
+  <div class="row tall"><span class="avatar bank-{{ loop.index0 % 6 }}" aria-hidden="true">{{ crate::ui::initials(bank.name) }}</span><span class="row-words"><span>{{ bank.name }}</span><small>{% if bank.accounts == 0 %}No accounts yet{% else %}{{ crate::ui::counted(bank.accounts, "account") }}{% endif %}</small></span><span class="badge warn">{{ crate::ui::icon("alert", 13, 2.5) }}Needs you</span></div>
+  <div class="issue-words"><p><b>Sign in to this bank again at SimpleFIN</b>{% for m in bank.messages %}Its message was “{{ m }}” {% endfor %}You don’t need a new token.</p>
+    <div class="actions">{% call open() %}{% endcall %}{% call check(c.id, "Check again") %}{% endcall %}</div></div>
+</section>
+{% endif %}{% endfor %}
+{% endfor %}
+{% if groups.is_empty() && connections.is_empty() %}
+{% include "_sources.html" %}
+{% else %}
+<div class="two" id="accounts">
+  <div class="column">
+    {% for g in groups %}
+    <section class="card clip">
+      <div class="group-head"><h2>{{ g.name }}</h2>{% if let Some(total) = g.total %}<span>{{ total }}</span>{% endif %}</div>
+      {% for a in g.accounts %}
+      <div class="row account{% if !a.tracked %} off{% endif %}">
+        <span class="tile">{{ crate::ui::icon("bank", 20, 1.9) }}</span>
+        <span class="row-words"><a href="/transactions?account={{ a.id }}">{{ a.name }}</a><small>{% if let Some(bank) = a.institution %}{{ bank }}{% if !a.connected %}, {% endif %}{% endif %}{% if !a.connected %}{% if a.institution.is_none() %}Not updated by itself{% else %}not updated by itself{% endif %}{% endif %}</small></span>
+        <form class="account-form" method="post" action="/accounts/{{ a.id }}" hx-post="/accounts/{{ a.id }}" hx-trigger="change" hx-target="#accounts" hx-select="#accounts" hx-swap="outerHTML">
+          <input type="hidden" name="csrf" value="{{ shell.csrf }}">
+          <select class="sel" id="kind-{{ a.id }}" name="kind" aria-label="Type of {{ a.name }}">{% for k in Kind::ALL %}<option value="{{ k.name() }}"{% if a.is_kind(k) %} selected{% endif %}>{{ k.label() }}</option>{% endfor %}</select>
+          <span class="sum">{% if let Some(balance) = a.balance %}{{ balance }}{% else %}<small>No balance</small>{% endif %}</span>
+          <input class="sw" id="tracked-{{ a.id }}" type="checkbox" role="switch" name="tracked" value="yes" aria-label="Track {{ a.name }}"{% if a.tracked %} checked{% endif %}>
+          <noscript><button class="btn">Save</button></noscript>
+        </form>
+      </div>
+      {% if a.connected && !from_files.is_empty() %}
+      <details class="same"><summary>Already here from a file?</summary>
+        <form method="post" action="/accounts/{{ a.id }}/merge"><input type="hidden" name="csrf" value="{{ shell.csrf }}">
+          <label for="into-{{ a.id }}">{{ a.name }} is the same as</label>
+          <select class="sel tall" id="into-{{ a.id }}" name="into">{% for (id, name) in from_files %}<option value="{{ id }}">{{ name }}</option>{% endfor %}</select>
+          <button class="btn">Combine them</button>
+          <span class="help">Keeps your categories and skips duplicates. This can’t be undone.</span>
+        </form>
+      </details>
+      {% endif %}
+      {% endfor %}
+    </section>
+    {% endfor %}
+  </div>
+  <aside class="column">
+    {% if let Some(w) = worth %}
+    <section class="ink padded" aria-live="polite">
+      <div class="total"><span class="ink-label">Your net worth</span><b class="net">{{ w.net }}</b></div>
+      {% for side in w.sides %}
+      <div class="legend">
+        <div><span class="ink-label">{{ side.label }}</span><strong>{{ side.total }}</strong></div>
+        <svg class="slices" viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true">{% for s in side.slices %}<rect class="slice-{{ s.color }}" x="{{ s.start }}" y="0" width="{{ s.width }}" height="10"/>{% endfor %}</svg>
+        {% for s in side.slices %}<div><i class="slice-{{ s.color }}"></i><span>{{ s.name }}</span><strong>{{ s.amount }}</strong></div>{% endfor %}
+      </div>
+      {% endfor %}
+      {% if w.left_out > 0 %}<p class="ink-note">{{ crate::ui::counted(w.left_out, "account") }} in another currency not included.</p>{% endif %}
+    </section>
+    {% endif %}
+    {% for c in connections %}
+    <section class="card" aria-label="Bank sync">
+      <div class="card-head"><h2>SimpleFIN</h2><span class="help">{% if let Some(at) = c.synced_at %}Updated {{ crate::ui::ago(*at) }}{% if c.problem.is_none() %}, next {{ crate::ui::until(c.next_at) }}{% endif %}{% else %}Nothing has come in yet{% endif %}</span></div>
+      {% for bank in c.banks %}
+      <div class="row"><span class="avatar bank-{{ loop.index0 % 6 }}" aria-hidden="true">{{ crate::ui::initials(bank.name) }}</span><span class="row-words"><span>{{ bank.name }}</span><small>{{ crate::ui::counted(bank.accounts, "account") }}, {{ crate::ui::counted(bank.transactions, "transaction") }}{% if let Some(day) = bank.oldest %}, <span class="whole">back to {{ crate::ui::short_day(*day) }}</span>{% endif %}</small>{% if !bank.needs_sign_in %}{% for m in bank.messages %}<small class="warn-words">{{ m }}</small>{% endfor %}{% endif %}</span></div>
+      {% endfor %}
+      {% for note in c.notes %}<p class="card-foot warn-words">{{ note }}</p>{% endfor %}
+      <div class="card-foot actions">{% call check(c.id, "Check now") %}{% endcall %}
+        <details class="stop"><summary class="quiet">Disconnect</summary><form method="post" action="/connections/{{ c.id }}/disconnect"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><span class="help">Your accounts and transactions stay, but stop updating. Also disable the connection at SimpleFIN.</span><button class="btn danger">Disconnect SimpleFIN</button></form></details></div>
+    </section>
+    {% endfor %}
+    {% if !connections.is_empty() %}<p class="aside-note">New accounts show up here by themselves.</p>{% endif %}
+  </aside>
+</div>
+{% if news.found.is_some() %}<div class="footer end"><a class="btn pri mid" href="/">Looks right{{ crate::ui::icon("arrow", 18, 2.2) }}</a></div>{% endif %}
+{% endif %}
+{% endblock %}

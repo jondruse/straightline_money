@@ -1,0 +1,52 @@
+{% extends "app.html" %}
+{% block title %}Connect your banks{% endblock %}
+{% block at_accounts %} class="on"{% endblock %}
+{% block tab_accounts %} aria-current="page"{% endblock %}
+{% block main %}
+<header class="lead"><h1>Connect your banks</h1><p>It takes about two minutes at SimpleFIN, then you come back here.</p></header>
+<form class="review" method="post" action="/connect" data-busy="Connecting…">
+  <input type="hidden" name="csrf" value="{{ shell.csrf }}">{% if let Some(id) = replace %}<input type="hidden" name="replace" value="{{ id }}">{% endif %}
+  <div class="two">
+    <div class="column">
+      <section class="card">
+        <div class="row do"><span class="number">1</span><span class="do-words"><b>Add your banks at SimpleFIN</b><span>Make an account there and sign in to each bank. It costs about $15 a year.</span></span><a class="btn" href="{{ simplefin }}" target="_blank" rel="noopener noreferrer">Open SimpleFIN{{ crate::ui::icon("external", 16, 1.9) }}</a></div>
+        <div class="row do"><span class="number">2</span><span class="do-words"><b>Create a setup token</b><span>In SimpleFIN, go to Apps, then New Connection. Name it Straightline.</span></span></div>
+        <div class="row do top"><span class="number">3</span>
+          <div class="do-token">
+            <label for="token">Paste the token</label>
+            <textarea class="in mono" id="token" name="token" rows="3" required autocomplete="off" autocapitalize="off" spellcheck="false" hx-post="/connect/check" hx-trigger="input changed delay:300ms" hx-target="#token-status" hx-headers='{"X-CSRF-Token": "{{ shell.csrf }}"}'{% if problem.is_some() %} aria-invalid="true" aria-describedby="token-problem"{% endif %}>{{ token }}</textarea>
+            {% if let Some(problem) = problem %}
+            <div class="refused" id="token-problem" role="alert">{{ crate::ui::icon("alert", 20, 2.1) }}<span>
+              {% if *problem == Problem::Unreachable %}<strong>SimpleFIN didn’t answer</strong>Your token wasn’t used as far as we can tell. Check that this server can reach the internet, then try again.
+              {% else if *problem == Problem::Unreadable %}<strong>That wasn’t the answer we expected</strong>The token may be used up now. Make a new one at SimpleFIN and try again.
+              {% else %}<strong>SimpleFIN didn’t accept this token</strong>Tokens work once, so it may already be used, or part of it may be missing.{% endif %}</span></div>
+            {% endif %}
+            <div class="token-status" id="token-status" aria-live="polite">{% if problem.is_none() %}{% include "_token_status.html" %}{% endif %}</div>
+          </div>
+        </div>
+      </section>
+      {% if let Some(Problem::Refused) = problem %}
+      <section class="card row do"><span class="tile bad">{{ crate::ui::icon("shield", 22, 2.0) }}</span><span class="do-words"><b>Never used this token yourself?</b><span>Someone else may have. Disable that connection in SimpleFIN before you make a new token.</span></span><a class="btn" href="{{ simplefin }}" target="_blank" rel="noopener noreferrer">Open SimpleFIN{{ crate::ui::icon("external", 16, 1.9) }}</a></section>
+      {% endif %}
+    </div>
+    <aside class="column">
+      <section class="ink padded">
+        <h2 class="ink-title">How your data gets here</h2>
+        <ol class="path">
+          <li><span>{{ crate::ui::icon("bank", 20, 1.9) }}</span><div><b>Your banks</b><small>You sign in at SimpleFIN</small></div></li>
+          <li><span>{{ crate::ui::icon("shield", 20, 1.9) }}</span><div><b>SimpleFIN</b><small>Passes on balances and transactions</small></div></li>
+          <li><span>{{ crate::ui::icon("server", 20, 1.9) }}</span><div><b>Your server</b><small>Straightline updates once a day</small></div></li>
+        </ol>
+        <p class="ink-note">SimpleFIN is a separate company that you pay directly. Straightline never sees your bank passwords.</p>
+      </section>
+      <section class="card padded can">
+        <h2>What Straightline can do</h2>
+        <div class="yes">{{ crate::ui::icon("check", 18, 2.4) }}<span>Can read balances and transactions</span></div>
+        <div class="no">{{ crate::ui::icon("close", 18, 2.4) }}<span>Can’t move money</span></div>
+        <div class="no">{{ crate::ui::icon("close", 18, 2.4) }}<span>Can’t see your bank passwords</span></div>
+      </section>
+    </aside>
+  </div>
+  <div class="footer"><a class="btn" href="/accounts">Back</a><button class="btn pri mid">Connect{{ crate::ui::icon("arrow", 18, 2.2) }}</button></div>
+</form>
+{% endblock %}

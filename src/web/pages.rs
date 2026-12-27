@@ -12,7 +12,7 @@ use super::{AppState, Csrf, Me, Result, Token, address::Address, render};
 use crate::{
     accounts::{self, Listed},
     auth::User,
-    household as people,
+    household as people, sync,
     transactions::{self, Filter, Transaction},
     ui,
 };
@@ -45,6 +45,7 @@ struct Home {
     me: User,
     today: String,
     accounts: Vec<Listed>,
+    needs_someone: bool,
     imported: Imported,
     recent: Vec<Transaction>,
     count: usize,
@@ -68,7 +69,9 @@ pub async fn home(
     let everything = Filter::default();
     let mut recent = transactions::list(&app.db, &everything).await?;
     recent.truncate(5);
+    let connections = sync::statuses(&app.db).await?;
     render(Home {
+        needs_someone: connections.iter().any(sync::Status::needs_someone),
         count: transactions::totals(&app.db, &everything).await?.0,
         recent,
         accounts: accounts::list(&app.db).await?,

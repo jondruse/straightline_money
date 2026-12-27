@@ -45,6 +45,7 @@ async fn save(db: &SqlitePool, account: i64, transactions: Vec<Incoming>) {
         },
         transactions,
         balance: None,
+        complete_since: None,
     };
     import::import(db, account, &statement).await.unwrap();
 }

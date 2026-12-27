@@ -3,16 +3,14 @@
 {% block at_home %} class="on" aria-current="page"{% endblock %}
 {% block tab_home %} aria-current="page"{% endblock %}
 {% block main %}
-<header class="page-head with-action"><div><h1>Home</h1><span>{{ today }}</span></div>{% if !accounts.is_empty() %}<a class="btn" href="/import">{{ crate::ui::icon("file", 18, 1.9) }}Import a file</a>{% endif %}</header>
+{% if !accounts.is_empty() %}<header class="page-head with-action"><div><h1>Home</h1><span>{{ today }}</span></div><a class="btn" href="/import">{{ crate::ui::icon("file", 18, 1.9) }}Import a file</a></header>{% endif %}
+{% if needs_someone %}<a class="note attention" href="/accounts">{{ crate::ui::icon("alert", 18, 2.2) }}<span>A bank connection needs you</span><b>See what to do</b></a>{% endif %}
 {% if let Some(added) = imported.added %}
 <div class="note done" role="status">{{ crate::ui::icon("check", 18, 2.2) }}<span>{% if *added == 0 %}Nothing new in that file.{% else %}{{ crate::ui::counted(*added, "transaction") }} added.{% endif %}{% if imported.skipped > 0 %} {{ crate::ui::count(imported.skipped) }} already here, skipped.{% endif %}</span></div>
 {% endif %}
 {% if accounts.is_empty() %}
-<section class="ink padded empty">
-  <h2>You’re in, {{ me.name }}</h2>
-  <p>There are no accounts yet. Import a file from your bank to add your first one.</p>
-  <div><a class="btn mid" href="/import">Import a file{{ crate::ui::icon("arrow", 18, 2.2) }}</a></div>
-</section>
+<header class="lead"><h1>You’re in, {{ me.name }}</h1><p>Bring in your money. Pick one to start, and add another later if you like.</p></header>
+{% include "_sources.html" %}
 {% else %}
 <section class="card list" aria-label="Accounts">
   {% for account in accounts %}
@@ -29,7 +27,7 @@
   {% for t in recent %}
   <a class="row" href="/transactions/{{ t.id }}">
     <span class="look look-{{ t.look() }}">{{ crate::ui::icon(t.look(), 18, 2.0) }}</span>
-    <span class="row-words"><span>{{ t.description }}</span><small>{{ crate::ui::short_day(*t.day) }}, {{ t.account }}</small></span>
+    <span class="row-words"><span>{{ t.description }}</span><small>{{ crate::ui::short_day(t.day) }}, {{ t.account }}</small></span>
     {% if t.is_transfer %}<span class="tag">Transfer</span>{% else if let Some(c) = t.category %}<span class="tag">{{ c.name }}</span>{% endif %}
     <span class="sum{% if t.came_in() %} plus{% endif %}">{{ t.amount_words() }}</span>
   </a>

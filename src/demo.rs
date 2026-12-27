@@ -162,6 +162,7 @@ pub async fn fill(db: &SqlitePool, today: Date) -> Result<usize> {
             source: SOURCE,
             transactions,
             balance: None,
+            complete_since: None,
         };
         added += import::import_in(&mut tx, id, &statement).await?.added;
 

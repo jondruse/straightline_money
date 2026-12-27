@@ -47,7 +47,8 @@ fn pairs() -> sqlx::QueryBuilder<Sqlite> {
              AND i.account_id <> o.account_id
          JOIN accounts oa ON oa.id = o.account_id
          JOIN accounts ia ON ia.id = i.account_id
-         WHERE o.amount < 0 AND oa.tracked = 1 AND ia.tracked = 1
+         WHERE o.amount < 0 AND o.gone_at IS NULL AND i.gone_at IS NULL
+             AND oa.tracked = 1 AND ia.tracked = 1
              AND oa.kind NOT IN ('loan', 'mortgage', 'property')
              AND ia.kind NOT IN ('loan', 'mortgage', 'property')
              AND abs(julianday(i.day) - julianday(o.day)) <= ",
@@ -65,6 +66,7 @@ pub async fn find(db: &mut SqliteConnection) -> sqlx::Result<()> {
         "UPDATE transactions SET is_transfer = 0, transfer_with = NULL, transfer_by = NULL
          WHERE transfer_by = 'match' AND NOT EXISTS (
              SELECT 1 FROM transactions other WHERE other.id = transactions.transfer_with
+                 AND other.gone_at IS NULL AND transactions.gone_at IS NULL
                  AND other.transfer_with = transactions.id AND other.is_transfer = 1
                  AND other.amount = -transactions.amount)",
     )
@@ -74,6 +76,7 @@ pub async fn find(db: &mut SqliteConnection) -> sqlx::Result<()> {
         "UPDATE transactions SET transfer_with = NULL
          WHERE transfer_by = 'person' AND transfer_with IS NOT NULL AND NOT EXISTS (
              SELECT 1 FROM transactions other WHERE other.id = transactions.transfer_with
+                 AND other.gone_at IS NULL
                  AND other.transfer_with = transactions.id)",
     )
     .execute(&mut *db)

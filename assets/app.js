@@ -67,3 +67,21 @@ for (const input of document.querySelectorAll("[data-meter]")) {
   input.addEventListener("input", update);
   update();
 }
+
+// Some answers take a while, because they come from the bank.
+for (const form of document.querySelectorAll("form[data-busy]")) {
+  const button = form.querySelector("button");
+  const usual = [...button.childNodes];
+  form.addEventListener("submit", () => {
+    button.textContent = form.dataset.busy;
+    button.setAttribute("aria-busy", "true");
+    // Disabling it at once would stop some browsers from sending the form.
+    setTimeout(() => { button.disabled = true; });
+  });
+  // The page comes back like this when someone presses Back.
+  addEventListener("pageshow", () => {
+    button.replaceChildren(...usual);
+    button.removeAttribute("aria-busy");
+    button.disabled = false;
+  });
+}

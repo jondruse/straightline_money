@@ -67,9 +67,13 @@ async fn serve(config: Config) -> Result<()> {
     print!("{}", banner::start(&app.config, app.setup_code.as_deref()));
     std::io::stdout().flush()?;
     let pool = app.db.clone();
+    let syncer = app.syncer.clone();
+    let sync = tokio::spawn(async move { syncer.run().await });
     axum::serve(listener, web::router(app))
         .with_graceful_shutdown(stop_signal())
         .await?;
+    sync.abort();
+    let _ = sync.await;
     // Folds the write-ahead log into the database file.
     pool.close().await;
     Ok(())
