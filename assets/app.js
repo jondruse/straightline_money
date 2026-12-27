@@ -119,9 +119,9 @@ for (const plot of document.querySelectorAll("[data-points]")) {
   }
 }
 
-// The plan is saved as people change it, so what comes back may be older than what they see.
+// The plan is saved as people change it. The answer is the whole page, but only what differs
+// changes on the screen, so nothing jumps and people can go on with what they were doing.
 const sent = new WeakMap();
-const amounts = () => [...document.querySelectorAll(".amt input")];
 
 // Many clicks on plus or minus become one change. Without this, each click sends the form.
 document.addEventListener("click", (event) => {
@@ -140,26 +140,81 @@ document.addEventListener("click", (event) => {
   input.dispatchEvent(new Event("change", { bubbles: true }));
 });
 
-document.addEventListener("htmx:beforeRequest", (event) => {
-  for (const input of event.detail.elt.querySelectorAll(".amt input")) sent.set(input, input.value);
+document.addEventListener("htmx:configRequest", (event) => {
+  // The amount already has the step in it. With the button too, the server would add it again.
+  if (event.detail.triggeringEvent?.type === "change") event.detail.parameters.delete("step");
+  for (const input of event.detail.elt.elements ?? []) sent.set(input, input.value);
 });
 
-// Keeps what changed after the request went out, and sends it next.
-document.addEventListener("htmx:beforeSwap", (event) => {
-  if (event.detail.target.id !== "plan") return;
-  const open = document.querySelector(".plan-bar")?.open;
-  const kept = amounts().filter((input) => input.value !== (sent.get(input) ?? input.defaultValue));
-  const values = kept.map((input) => [input.id, input.value, input === document.activeElement]);
-  document.addEventListener("htmx:afterSettle", () => {
-    const bar = document.querySelector(".plan-bar");
-    if (bar && open) bar.open = true;
-    for (const [id, value, isBusy] of values) {
-      const input = document.getElementById(id);
-      if (!input) continue;
-      input.value = value;
-      const save = () => input.dispatchEvent(new Event("change", { bubbles: true }));
-      if (isBusy) input.addEventListener("blur", save, { once: true });
-      else save();
+const isSame = (old, fresh) => old.nodeName === fresh.nodeName && old.id === fresh.id;
+
+// Makes one element like another, and leaves alone what is the same already.
+function update(old, fresh, form) {
+  if (old.nodeType !== Node.ELEMENT_NODE) {
+    if (old.data !== fresh.data) old.data = fresh.data;
+    return;
+  }
+  // What people typed after the request went out stays, and is sent next.
+  const known = old.form === form ? sent.get(old) : old.defaultValue;
+  const isTyped = old.nodeName === "INPUT" && old.value !== known;
+  for (const { name } of [...old.attributes]) {
+    const isOpen = name === "open" && old.nodeName === "DETAILS";
+    if (!isOpen && !fresh.hasAttribute(name)) old.removeAttribute(name);
+  }
+  for (const { name, value } of fresh.attributes) {
+    if (old.getAttribute(name) !== value) old.setAttribute(name, value);
+  }
+  if (old.nodeName === "INPUT" && !isTyped && old.value !== fresh.defaultValue) {
+    old.value = fresh.defaultValue;
+  }
+  let next = old.firstChild;
+  for (const child of [...fresh.childNodes]) {
+    let match = next;
+    while (match && !isSame(match, child)) match = match.nextSibling;
+    if (!match) {
+      old.insertBefore(document.importNode(child, true), next);
+      continue;
     }
-  }, { once: true });
+    while (next !== match) {
+      const gone = next;
+      next = next.nextSibling;
+      gone.remove();
+    }
+    next = match.nextSibling;
+    update(match, child, form);
+  }
+  while (next) {
+    const gone = next;
+    next = next.nextSibling;
+    gone.remove();
+  }
+}
+
+document.addEventListener("htmx:beforeSwap", (event) => {
+  const { target, xhr, requestConfig } = event.detail;
+  if (target.id !== "plan") return;
+  event.detail.shouldSwap = false;
+  const page = new DOMParser().parseFromString(xhr.responseText, "text/html");
+  const fresh = page.getElementById("plan");
+  // This is another page if the login ended, or if something went wrong.
+  if (!fresh) return location.reload();
+  const form = requestConfig.elt;
+  const details = target.querySelector(".card-details");
+  // An amount that changes doesn't close the details of a card.
+  if (details && form.matches(".step-form")) {
+    const card = page.getElementById(details.parentElement.id);
+    card?.append(page.importNode(details, true));
+    const button = details.parentElement.querySelector(".square");
+    card?.querySelector(".square").replaceWith(page.importNode(button, true));
+  }
+  update(target, fresh, form);
+  window.htmx.process(target);
+  if (!details) target.querySelector(".card-details input:not([type=hidden])")?.focus();
+});
+
+// Without a connection, the amount goes back to the one that was saved.
+document.addEventListener("htmx:sendError", (event) => {
+  for (const input of event.detail.elt.querySelectorAll?.(".amt input") ?? []) {
+    input.value = input.defaultValue;
+  }
 });
