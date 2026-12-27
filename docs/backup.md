@@ -10,6 +10,8 @@ This copies the database while Straightline runs, and prints where the copy is:
 docker compose exec straightline straightline backup
 ```
 
+“Back up now” under Settings, Server and backups does the same.
+
 Then take the copies out of Docker, to a folder named `backups`:
 
 ```bash

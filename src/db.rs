@@ -90,6 +90,34 @@ pub async fn back_up_now(pool: &SqlitePool, config: &Config) -> Result<PathBuf> 
     back_up(pool, &config.backups(), version.unwrap_or(0)).await
 }
 
+/// A copy of the database that was made earlier.
+pub struct Backup {
+    pub name: String,
+    /// Unix seconds.
+    pub made_at: i64,
+    pub size: u64,
+}
+
+/// The copies in the backups folder, newest first.
+pub fn backups(config: &Config) -> Result<Vec<Backup>> {
+    let mut all = Vec::new();
+    for file in fs::read_dir(config.backups())? {
+        let file = file?;
+        let name = file.file_name().to_string_lossy().into_owned();
+        if name.starts_with("straightline-v") && name.ends_with(".db") {
+            let about = file.metadata()?;
+            let made = about.modified()?.duration_since(std::time::UNIX_EPOCH)?;
+            all.push(Backup {
+                name,
+                made_at: made.as_secs().try_into()?,
+                size: about.len(),
+            });
+        }
+    }
+    all.sort_by(|a, b| (b.made_at, &b.name).cmp(&(a.made_at, &a.name)));
+    Ok(all)
+}
+
 async fn back_up(pool: &SqlitePool, backups: &Path, version: i64) -> Result<PathBuf> {
     let time = jiff::Timestamp::now().strftime("%Y%m%dT%H%M%S%3fZ");
     let path = backups.join(format!("straightline-v{version}-{time}.db"));

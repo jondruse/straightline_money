@@ -1,0 +1,38 @@
+{% extends "app.html" %}
+{% import "_field.html" as f %}
+{% import "_problem.html" as p %}
+{% block title %}You{% endblock %}
+{% block at_settings %} class="on"{% endblock %}
+{% block tab_more %} aria-current="page"{% endblock %}
+{% block main %}
+{% include "_back.html" %}
+<header class="page-head"><h1>You</h1></header>
+{% if done == "saved" %}<div class="note done" role="status">{{ crate::ui::icon("check", 18, 2.2) }}<span>Saved.</span></div>
+{% else if done == "password" %}<div class="note done" role="status">{{ crate::ui::icon("check", 18, 2.2) }}<span>Your password is changed, and your other browsers are signed out.</span></div>
+{% else if done == "others" %}<div class="note done" role="status">{{ crate::ui::icon("check", 18, 2.2) }}<span>Your other browsers are signed out.</span></div>{% endif %}
+<div class="settings">
+  <form class="card padded" method="post" action="/settings/you" aria-labelledby="who"><input type="hidden" name="csrf" value="{{ shell.csrf }}">
+    <h2 id="who">Name and username</h2>
+    <div class="pair">
+      {% call f::text("name", "Name", name, "text", problems.name) %}{% endcall %}
+      {% call f::text("username", "Username", username, "text", problems.username) %}{% endcall %}
+    </div>
+    <div class="actions"><button class="btn">Save</button></div>
+  </form>
+  <form class="card padded" method="post" action="/settings/password" aria-labelledby="secret"><input type="hidden" name="csrf" value="{{ shell.csrf }}">
+    <h2 id="secret">Password</h2>
+    <input type="text" name="for" value="{{ me.username }}" autocomplete="username" hidden>
+    <div class="pair">
+      <div class="field"><label for="current">Current password</label><input class="in" id="current" name="current" type="password" required autocomplete="current-password"{% if problems.current.is_some() %} aria-invalid="true" aria-describedby="current-problem"{% endif %}>{% if let Some(text) = problems.current %}{% call p::problem("current-problem", text) %}{% endcall %}{% endif %}</div>
+      <div class="field"><label for="password">New password</label><input class="in" id="password" name="password" type="password" required minlength="12" maxlength="256" autocomplete="new-password" aria-describedby="password-help"{% if problems.password.is_some() %} aria-invalid="true"{% endif %}>{% if let Some(text) = problems.password %}{% call p::problem("password-problem", text) %}{% endcall %}{% endif %}<span class="help" id="password-help">At least 12 characters</span></div>
+    </div>
+    <div class="actions"><button class="btn">Change password</button></div>
+    <p class="help">This also signs you out everywhere else.</p>
+  </form>
+  <section class="card padded" aria-labelledby="elsewhere"><h2 id="elsewhere">Where you’re signed in</h2>
+    {% if others == 0 %}<p class="help">Only in this browser.</p>
+    {% else %}<p class="help">In this browser and {{ crate::ui::counted(others, "other") }}.</p>
+    <form method="post" action="/settings/sign-out-others"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn">Sign out everywhere else</button></form>{% endif %}
+  </section>
+</div>
+{% endblock %}

@@ -18,6 +18,7 @@ mod household;
 mod import;
 mod pages;
 mod recurring;
+mod settings;
 mod setup;
 mod sign_in;
 mod spending;
@@ -179,6 +180,15 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/alerts/new", get(alerts::new_page).post(alerts::add))
         .route("/alerts/{id}/test", post(alerts::test))
         .route("/alerts/{id}/delete", post(alerts::remove))
+        .route("/settings", get(settings::page))
+        .route(
+            "/settings/you",
+            get(settings::you_page).post(settings::save_you),
+        )
+        .route("/settings/password", post(settings::change_password))
+        .route("/settings/sign-out-others", post(settings::sign_out_others))
+        .route("/settings/server", get(settings::server_page))
+        .route("/settings/backup", post(settings::back_up))
         .route("/more", get(pages::more))
         .route("/categories", get(categories::page).post(categories::add))
         .route("/categories/{id}/rename", post(categories::rename))

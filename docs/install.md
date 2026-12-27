@@ -110,7 +110,7 @@ If an update changes the database, Straightline copies it first. See [Back up an
 
 ## Reset a password
 
-There is no reset email. This asks for a new password and signs that person out everywhere:
+If you know your password, change it under Settings. If not, there is no reset email. This asks for a new password and signs that person out everywhere:
 
 ```bash
 docker compose exec straightline straightline reset-password jon

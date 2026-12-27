@@ -100,6 +100,10 @@ pub fn icon(name: &str, size: u8, stroke: f32) -> Icon {
             r#"<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>"#
         }
         "more" => r#"<path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/>"#,
+        "back" => r#"<path d="m15 18-6-6 6-6"/>"#,
+        "settings" => {
+            r#"<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>"#
+        }
         "next" => r#"<path d="m9 18 6-6-6-6"/>"#,
         "external" => {
             r#"<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>"#
@@ -184,6 +188,14 @@ impl fmt::Display for Icon {
 }
 
 impl HtmlSafe for Icon {}
+
+/// Such as "364 KB".
+pub fn bytes(size: impl Borrow<u64>) -> String {
+    match *size.borrow() {
+        n if n < 1_000_000 => format!("{} KB", n.div_ceil(1000)),
+        n => format!("{}.{} MB", n / 1_000_000, n % 1_000_000 / 100_000),
+    }
+}
 
 /// The letter in a person's avatar.
 pub fn initial(name: &str) -> String {

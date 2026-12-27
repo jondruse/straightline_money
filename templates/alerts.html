@@ -1,9 +1,10 @@
 {% extends "app.html" %}
 {% import "_problem.html" as p %}
 {% block title %}Alerts{% endblock %}
-{% block at_alerts %} class="on" aria-current="page"{% endblock %}
+{% block at_settings %} class="on" aria-current="page"{% endblock %}
 {% block tab_more %} aria-current="page"{% endblock %}
 {% block main %}
+{% include "_back.html" %}
 <header class="page-head"><h1>Alerts</h1></header>
 <div class="two number-first">
   <div class="column">

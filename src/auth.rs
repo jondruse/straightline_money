@@ -254,6 +254,51 @@ pub async fn end_session(db: &SqlitePool, token: &str) -> sqlx::Result<()> {
     Ok(())
 }
 
+/// How many other browsers this person is signed in with.
+pub async fn other_sessions(db: &SqlitePool, user_id: i64, token: &str) -> sqlx::Result<i64> {
+    sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sessions WHERE user_id = ? AND token_hash <> ? AND expires_at > ?",
+    )
+    .bind(user_id)
+    .bind(sha256(&[token]))
+    .bind(now())
+    .fetch_one(db)
+    .await
+}
+
+pub async fn end_other_sessions(db: &SqlitePool, user_id: i64, token: &str) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?")
+        .bind(user_id)
+        .bind(sha256(&[token]))
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+pub async fn password_hash(db: &SqlitePool, user_id: i64) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
+        .bind(user_id)
+        .fetch_optional(db)
+        .await
+}
+
+/// Saves a new password, ends every session, and returns a new one for the browser that asked.
+pub async fn change_password(db: &SqlitePool, user_id: i64, hash: &str) -> sqlx::Result<String> {
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
+        .bind(hash)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM sessions WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    let token = start_session(&mut *tx, user_id).await?;
+    tx.commit().await?;
+    Ok(token)
+}
+
 /// Sets a new password and signs that person out everywhere. Returns false if nobody has that username.
 pub async fn reset_password(db: &SqlitePool, username: &str, password: &str) -> Result<bool> {
     let hash = hash_password(password)?;

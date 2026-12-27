@@ -1,0 +1,29 @@
+{% extends "app.html" %}
+{% block title %}Settings{% endblock %}
+{% block at_settings %} class="on" aria-current="page"{% endblock %}
+{% block tab_more %} aria-current="page"{% endblock %}
+{% macro item(path, icon, label, note) %}<a class="row tall" href="{{ path }}"><span class="tile">{{ crate::ui::icon(icon, 20, 1.9) }}</span><span class="row-words wrap"><span>{{ label }}</span><small>{{ note }}</small></span>{{ crate::ui::icon("next", 18, 1.9) }}</a>{% endmacro %}
+{% block main %}
+<header class="page-head"><h1>Settings</h1></header>
+<div class="settings">
+  <section aria-labelledby="you"><h2 id="you">You</h2>
+    <div class="card">
+      <a class="row tall" href="/settings/you"><span class="avatar av-0" aria-hidden="true">{{ crate::ui::initial(me.name) }}</span><span class="row-words wrap"><span>{{ me.name }}</span><small>Name, password and where you’re signed in</small></span>{{ crate::ui::icon("next", 18, 1.9) }}</a>
+      {% if has_feed %}{% call item("/calendar#feed", "calendar", "Bills in your calendar app", "On") %}{% endcall %}{% else %}{% call item("/calendar#feed", "calendar", "Bills in your calendar app", "Off") %}{% endcall %}{% endif %}
+    </div>
+  </section>
+  <section aria-labelledby="household"><h2 id="household">Household</h2>
+    <div class="card">
+      <a class="row tall" href="/household"><span class="tile">{{ crate::ui::icon("users", 20, 1.9) }}</span><span class="row-words wrap"><span>People</span><small>{{ shell.names }}{% if invites > 0 %}, and {{ crate::ui::counted(invites, "open invite") }}{% endif %}</small></span>{{ crate::ui::icon("next", 18, 1.9) }}</a>
+      <a class="row tall" href="/accounts"><span class="tile">{{ crate::ui::icon("bank", 20, 1.9) }}</span><span class="row-words wrap"><span>Bank connection</span><small>{% if banks.is_empty() %}Not connected{% endif %}{% for c in banks %}{% if !loop.first %}. {% endif %}SimpleFIN, {% if let Some(at) = c.synced_at %}updated {{ crate::ui::ago(*at) }}{% else %}nothing has come in yet{% endif %}{% endfor %}</small></span>{% for c in banks %}{% if c.needs_someone() %}<span class="badge warn">{{ crate::ui::icon("alert", 13, 2.5) }}Needs you</span>{% endif %}{% endfor %}{{ crate::ui::icon("next", 18, 1.9) }}</a>
+      <a class="row tall" href="/categories"><span class="tile">{{ crate::ui::icon("other", 20, 1.9) }}</span><span class="row-words wrap"><span>Categories and rules</span><small>{{ categories }} {% if categories == 1 %}category{% else %}categories{% endif %}, {{ crate::ui::counted(rules, "rule") }}</small></span>{{ crate::ui::icon("next", 18, 1.9) }}</a>
+      <a class="row tall" href="/alerts"><span class="tile">{{ crate::ui::icon("bell", 20, 1.9) }}</span><span class="row-words wrap"><span>Alerts</span><small>{% if places.is_empty() %}Only shown here, until you choose where to send them{% else %}Sent by {{ places }}{% endif %}</small></span>{% if place_problem %}<span class="badge warn">{{ crate::ui::icon("alert", 13, 2.5) }}Needs you</span>{% endif %}{{ crate::ui::icon("next", 18, 1.9) }}</a>
+    </div>
+  </section>
+  <section aria-labelledby="server"><h2 id="server">Your server</h2>
+    <div class="card">
+      <a class="row tall" href="/settings/server"><span class="tile">{{ crate::ui::icon("server", 20, 1.9) }}</span><span class="row-words wrap"><span>Server and backups</span><small>Time zone {{ time_zone }}</small></span>{{ crate::ui::icon("next", 18, 1.9) }}</a>
+    </div>
+  </section>
+</div>
+{% endblock %}

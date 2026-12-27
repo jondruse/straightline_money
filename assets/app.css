@@ -652,3 +652,19 @@ label.check-row, .check-row label { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   .sw, .sw::after { transition: none; }
 }
+
+/* Settings */
+.settings { display: flex; flex-direction: column; gap: 24px; max-width: 680px; }
+.settings > section:not(.card) > h2 { margin: 0 0 10px 4px; font-size: 15px; color: var(--soft); }
+.note:has(+ .settings) { max-width: 680px; }
+.when::first-letter { text-transform: uppercase; }
+.back { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; margin: -6px 0 -10px; font-size: 14px; font-weight: 500; }
+.set-facts { margin: 0; padding: 0 20px 8px; }
+.set-facts > div { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 4px 16px; padding: 12px 0; }
+.set-facts > div + div { border-top: 1px solid var(--line); }
+.set-facts dt { font-weight: 500; }
+.set-facts dd { margin: 0; overflow-wrap: anywhere; }
+.set-facts small { display: block; margin-top: 2px; }
+.set-facts code, .foot-stack code { font-size: 13px; overflow-wrap: anywhere; white-space: normal; }
+.foot-stack { display: flex; flex-direction: column; gap: 12px; }
+@media (max-width: 640px) { .set-facts > div { grid-template-columns: minmax(0, 1fr); } }

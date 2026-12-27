@@ -1,0 +1,32 @@
+{% extends "app.html" %}
+{% block title %}Server and backups{% endblock %}
+{% block at_settings %} class="on"{% endblock %}
+{% block tab_more %} aria-current="page"{% endblock %}
+{% block main %}
+{% include "_back.html" %}
+<header class="page-head"><h1>Server and backups</h1></header>
+{% if done == "backup" %}<div class="note done" role="status">{{ crate::ui::icon("check", 18, 2.2) }}<span>Backed up.</span></div>{% endif %}
+<div class="settings">
+  <section class="card" aria-labelledby="backups"><div class="card-head"><h2 id="backups">Backups</h2><span class="help">Straightline makes one before an update changes the database. The rest are up to you.</span></div>
+    {% for b in backups %}<div class="row slim"><span class="row-words wrap"><span class="when">{{ crate::ui::ago(b.made_at) }}</span><small class="mono">{{ b.name }}</small></span><small>{{ crate::ui::bytes(b.size) }}</small></div>{% endfor %}
+    {% if more_backups > 0 %}<p class="card-foot help">And {{ more_backups }} older.</p>{% endif %}
+    {% if backups.is_empty() %}<p class="card-foot help">None yet.</p>{% endif %}
+    <div class="card-foot foot-stack"><form method="post" action="/settings/backup"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn">Back up now</button></form>
+      <p class="help">They’re in <code>{{ backup_folder }}</code> on your server, so copy them to another machine too. <a href="https://github.com/jondruse/straightline_money/blob/main/docs/backup.md" target="_blank" rel="noopener noreferrer">How to copy and restore them</a></p></div>
+  </section>
+  <section class="card" aria-labelledby="set"><div class="card-head"><h2 id="set">Set on your server</h2><span class="help">These come from its settings file, and change after a restart.</span></div>
+    <dl class="set-facts">
+      <div><dt>Time zone</dt><dd>{{ time_zone }}<small>It’s {{ time }} there. Change it with <code>TZ</code>.</small></dd></div>
+      <div><dt>Address in links</dt><dd>{% if let Some(url) = address %}{{ url }}{% else %}Not set{% endif %}<small>{% if address.is_none() %}Invites use the address in your browser, and alerts have no links. {% endif %}Change it with <code>STRAIGHTLINE_URL</code>.</small></dd></div>
+    </dl>
+  </section>
+  <section class="card" aria-labelledby="about"><div class="card-head"><h2 id="about">About this server</h2></div>
+    <dl class="set-facts">
+      <div><dt>Database</dt><dd>{{ database_size }}<small><code>{{ database }}</code></small></dd></div>
+      <div><dt>Encryption key</dt><dd><code>{{ key_file }}</code><small>It opens your bank connection and alert places. Backups don’t include it, so keep a copy somewhere safe.</small></dd></div>
+      <div><dt>Main currency</dt><dd>{{ currency }}<small>The one most of your accounts use.</small></dd></div>
+      <div><dt>Version</dt><dd>{{ version }}</dd></div>
+    </dl>
+  </section>
+</div>
+{% endblock %}

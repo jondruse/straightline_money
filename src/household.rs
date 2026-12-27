@@ -167,6 +167,26 @@ pub async fn join(db: &SqlitePool, code: &str, new: &NewUser) -> sqlx::Result<Jo
     Ok(Joined::Yes(token))
 }
 
+/// Returns false if someone else has that username.
+pub async fn rename(
+    db: &SqlitePool,
+    user_id: i64,
+    name: &str,
+    username: &str,
+) -> sqlx::Result<bool> {
+    let done = sqlx::query("UPDATE users SET name = ?, username = ? WHERE id = ?")
+        .bind(name)
+        .bind(username)
+        .bind(user_id)
+        .execute(db)
+        .await;
+    match done {
+        Ok(_) => Ok(true),
+        Err(sqlx::Error::Database(e)) if e.is_unique_violation() => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 pub fn name_problem(name: &str) -> Option<&'static str> {
     if name.is_empty() {
         Some("Enter a name.")

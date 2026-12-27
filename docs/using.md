@@ -33,7 +33,7 @@ A savings goal follows an account's balance, or the amounts you enter by hand.
 
 ## Alerts
 
-Alerts tell you when you go over budget, when a large charge comes in, before a bill is due, and when a subscription changes. Choose what to hear about on the Alerts page, and add the places they go:
+Alerts tell you when you go over budget, when a large charge comes in, before a bill is due, and when a subscription changes. Choose what to hear about under Settings, Alerts, and add the places they go:
 
 - **Email**, through your own mail account or server. Passwords are only ever sent over an encrypted connection.
 - **ntfy**, on ntfy.sh or your own server.

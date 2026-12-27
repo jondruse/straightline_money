@@ -2,4 +2,6 @@
 {% import "_join.html" as j %}
 {% block title %}Your household{% endblock %}
 {% block at_household %} aria-current="page"{% endblock %}
-{% block main %}{% include "_household.html" %}{% endblock %}
+{% block at_settings %} class="on"{% endblock %}
+{% block main %}{% include "_back.html" %}
+{% include "_household.html" %}{% endblock %}

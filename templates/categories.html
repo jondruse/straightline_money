@@ -1,10 +1,11 @@
 {% extends "app.html" %}
 {% import "_problem.html" as p %}
 {% block title %}Categories{% endblock %}
-{% block at_transactions %} class="on"{% endblock %}
+{% block at_settings %} class="on"{% endblock %}
 {% macro choices(categories) %}<option value="" selected>Choose a category</option>{% for c in categories %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}{% endmacro %}
 {% block tab_more %} aria-current="page"{% endblock %}
 {% block main %}
+{% include "_back.html" %}
 <header class="lead"><h1>Categories</h1><p>Rules sort new transactions for you. They never change what you sorted yourself.</p></header>
 <div class="two" id="sorting">
   <div class="column">

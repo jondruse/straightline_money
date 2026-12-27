@@ -12,7 +12,7 @@
       <a href="/calendar"{% block at_calendar %}{% endblock %}>{{ crate::ui::icon("calendar", 18, 1.9) }}Calendar</a>
       <a href="/budget"{% block at_budget %}{% endblock %}>{{ crate::ui::icon("budget", 18, 1.9) }}Budget</a>
       <a href="/goals"{% block at_goals %}{% endblock %}>{{ crate::ui::icon("goal", 18, 1.9) }}Goals</a>
-      <a href="/alerts"{% block at_alerts %}{% endblock %}>{{ crate::ui::icon("bell", 18, 1.9) }}Alerts</a>
+      <a href="/settings"{% block at_settings %}{% endblock %}>{{ crate::ui::icon("settings", 18, 1.9) }}Settings</a>
     </nav>
     <div class="side-foot">
       <span class="help">Your server, {{ shell.host }}</span>
@@ -26,7 +26,7 @@
   <main class="content">
     <div class="phone-bar">
       <a class="logo-link" href="/">{% include "_logo.html" %}</a>
-      <span class="phone-links"><a class="square" href="/household" aria-label="Household">{{ crate::ui::icon("users", 20, 1.9) }}</a>
+      <span class="phone-links"><a class="square" href="/settings" aria-label="Settings">{{ crate::ui::icon("settings", 20, 1.9) }}</a>
       <form method="post" action="/sign-out"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="square" aria-label="Sign out">{{ crate::ui::icon("sign-out", 20, 1.9) }}</button></form></span>
     </div>
     {% block main %}{% endblock %}
