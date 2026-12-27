@@ -42,6 +42,9 @@ pub struct Asked {
     from: String,
     /// The card whose details are open.
     edit: String,
+    /// What an import just did, for a message at the top.
+    added: Option<usize>,
+    skipped: usize,
 }
 
 /// An amount with its buttons, as it was sent.
@@ -623,6 +626,11 @@ impl FundView {
 struct Page {
     shell: Shell,
     needs_someone: bool,
+    /// What an import just added, and what was there already.
+    added: Option<usize>,
+    skipped: usize,
+    /// Without accounts, the page shows how to start.
+    is_empty: bool,
     today: Date,
     now: Period,
     before: Option<Neighbor>,
@@ -781,6 +789,9 @@ async fn show(
     let page = Page {
         shell: Shell::load(app, headers, csrf).await?,
         needs_someone: connections.iter().any(sync::Status::needs_someone),
+        added: asked.added,
+        skipped: asked.skipped,
+        is_empty: accounts::list(&app.db).await?.is_empty(),
         today,
         cards: cards
             .map(|c| CardView::new(c, &now, today, &asked.edit, typed_ref))

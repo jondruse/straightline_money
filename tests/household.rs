@@ -28,7 +28,7 @@ async fn an_invited_person_joins_with_their_own_login() {
     assert!(page.body.contains(r#"value="sam""#));
 
     assert_eq!(sam.submit(&link, &link, &SAM).await.location(), "/");
-    assert!(sam.get("/").await.body.contains("You’re in, Sam"));
+    assert!(sam.get("/plan").await.body.contains("You’re in, Sam"));
     // Both see the same household.
     for browser in [&mut jon, &mut sam] {
         let page = browser.get("/household").await;

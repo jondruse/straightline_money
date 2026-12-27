@@ -2,7 +2,7 @@
 {% import "_field.html" as f %}
 {% block title %}{% if let Some(a) = account %}{{ a.name }}{% else %}Add an account{% endif %}{% endblock %}
 {% block at_accounts %} class="on"{% endblock %}
-{% block tab_more %} aria-current="page"{% endblock %}
+{% block tab_accounts %} aria-current="page"{% endblock %}
 {% block main %}
 {% if let Some(a) = account %}
 <header class="page-head with-action"><div><h1>{{ a.name }}</h1><span>{{ a.kind.label() }}{% if let Some(bank) = a.institution %}, {{ bank }}{% endif %}</span></div><div class="actions">{% if a.transactions > 0 %}<a class="btn" href="/transactions?account={{ a.id }}">{{ crate::ui::counted(a.transactions, "transaction") }}</a>{% endif %}<a class="btn" href="/accounts">All accounts</a></div></header>

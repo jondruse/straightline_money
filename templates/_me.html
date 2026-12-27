@@ -1,0 +1,10 @@
+<div class="me-menu" id="me" popover>
+  <p class="me-head"><span class="avatar small av-{{ shell.color() }}" aria-hidden="true">{{ crate::ui::initial(shell.me.name) }}</span><span class="row-words"><b>{{ shell.me.name }}</b><small>{{ shell.me.username }}</small></span></p>
+  <a href="/settings/you">{{ crate::ui::icon("user", 20, 1.8) }}<span>Your profile</span></a>
+  <a href="/household">{{ crate::ui::icon("users", 20, 1.8) }}<span>People in your household<small>{{ shell.names }}</small></span></a>
+  <form method="post" action="/settings/look" data-look hx-post="/settings/look" hx-trigger="change" hx-swap="none"><input type="hidden" name="csrf" value="{{ shell.csrf }}">
+    <fieldset class="modes"><legend class="unseen">Light or dark</legend>{% for (name, words) in [("light", "Light"), ("dark", "Dark"), ("auto", "Auto")] %}<label><input type="radio" name="mode" value="{{ name }}"{% if shell.theme.mode == *name %} checked{% endif %}>{{ words }}</label>{% endfor %}</fieldset>
+    <noscript><button class="btn">Save</button></noscript>
+  </form>
+  <form method="post" action="/sign-out"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button>{{ crate::ui::icon("sign-out", 20, 1.8) }}<span>Sign out</span></button></form>
+</div>

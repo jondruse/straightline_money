@@ -321,20 +321,13 @@ pub struct Seen {
     flag: String,
     #[serde(default)]
     day: String,
-    #[serde(default)]
-    back: String,
 }
 
 pub async fn seen(State(app): AppState, Form(form): Form<Seen>) -> Result {
     for id in form.id.split(',').filter_map(|id| id.parse().ok()) {
         recurring::mark_seen(&app.db, id, &form.flag, &form.day).await?;
     }
-    let back = if form.back == "overview" {
-        "/overview"
-    } else {
-        PAGE
-    };
-    Ok(Redirect::to(back).into_response())
+    Ok(Redirect::to(PAGE).into_response())
 }
 
 #[derive(Deserialize)]

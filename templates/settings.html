@@ -8,7 +8,7 @@
 <div class="settings">
   <section aria-labelledby="you"><h2 id="you">You</h2>
     <div class="card">
-      <a class="row tall" href="/settings/you"><span class="avatar av-0" aria-hidden="true">{{ crate::ui::initial(me.name) }}</span><span class="row-words wrap"><span>{{ me.name }}</span><small>Name, password and where you’re signed in</small></span>{{ crate::ui::icon("next", 18, 1.9) }}</a>
+      <a class="row tall" href="/settings/you"><span class="avatar av-{{ shell.color() }}" aria-hidden="true">{{ crate::ui::initial(me.name) }}</span><span class="row-words wrap"><span>{{ me.name }}</span><small>Name, password and where you’re signed in</small></span>{{ crate::ui::icon("next", 18, 1.9) }}</a>
       <a class="row tall" href="/settings/look"><span class="tile">{{ crate::ui::icon("palette", 20, 1.9) }}</span><span class="row-words wrap"><span>Look</span><small>{{ shell.theme.words() }}</small></span>{{ crate::ui::icon("next", 18, 1.9) }}</a>
       {% if has_feed %}{% call item("/calendar#feed", "calendar", "Bills in your calendar app", "On") %}{% endcall %}{% else %}{% call item("/calendar#feed", "calendar", "Bills in your calendar app", "Off") %}{% endcall %}{% endif %}
     </div>

@@ -175,6 +175,22 @@ async fn each_person_chooses_how_the_app_looks() {
     assert!(page.contains("class=\"theme-dark accent-teal\""));
     assert!(jon.get("/settings").await.body.contains("Dark"));
 
+    // The menu under a person's name changes light or dark, and leaves the color alone.
+    let menu = jon.get("/plan").await.body;
+    for words in [
+        r#"popovertarget="me""#,
+        "People in your household",
+        "Sign out",
+    ] {
+        assert!(menu.contains(words), "{words}");
+    }
+    for (mode, classes) in [("light", "theme-light"), ("dark", "theme-dark")] {
+        let done = jon.submit("/plan", path, &[("mode", mode)]).await;
+        assert_eq!(done.location(), "/settings/look?done=saved");
+        let page = jon.get("/plan").await.body;
+        assert!(page.contains(&format!("class=\"{classes} accent-teal\"")));
+    }
+
     // Only names that the styles know get into the page.
     for (mode, accent) in [("x\" onload=\"x", "teal"), ("dark", "pink"), ("dark", "")] {
         let fields = [("mode", mode), ("accent", accent)];

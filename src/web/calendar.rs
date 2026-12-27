@@ -213,7 +213,7 @@ impl Chart {
             now: account.money(first.1),
             end: (last.0, account.money(last.1)),
             lowest: (lowest.0, account.money(lowest.1)),
-            plot: chart::plot(account.currency, &points, &[], marked, true),
+            plot: chart::plot(account.currency, &points, marked, true),
             middle: days[days.len() / 2].0,
             rows,
             a_day: account.a_day(),

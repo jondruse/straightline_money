@@ -24,9 +24,7 @@ mod runway;
 mod settings;
 mod setup;
 mod sign_in;
-mod spending;
 mod transactions;
-mod worth;
 
 use std::sync::Arc;
 
@@ -110,7 +108,8 @@ type Result<T = Response> = std::result::Result<T, Failure>;
 pub fn router(app: Arc<App>) -> Router {
     let private = Router::new()
         .route("/", get(pages::first))
-        .route("/overview", get(pages::overview))
+        // The page with a summary, until it became a part of the plan.
+        .route("/overview", get(pages::first))
         .route("/household", get(household::page))
         .route(
             "/household/{id}/remove",

@@ -13,8 +13,6 @@ pub struct Plot {
     pub line: String,
     /// Down to zero, for charts that start there.
     pub area: Option<String>,
-    /// A second line to compare with.
-    pub other: Option<String>,
     /// Where the lines behind it are, in percent, and their amounts.
     pub ticks: Vec<(String, String)>,
     /// Where the mark is, in percent.
@@ -83,31 +81,20 @@ fn unit(currency: Currency) -> i64 {
 }
 
 /// Draws a line through amounts, each with words for its day. `marked` gets the mark.
-/// `other` is a line to compare with, which may go on for longer.
-pub fn plot(
-    currency: Currency,
-    points: &[(String, i64)],
-    other: &[i64],
-    marked: usize,
-    from_zero: bool,
-) -> Plot {
-    let all = points.iter().map(|p| p.1).chain(other.iter().copied());
+pub fn plot(currency: Currency, points: &[(String, i64)], marked: usize, from_zero: bool) -> Plot {
+    let all = points.iter().map(|p| p.1);
     let zero = from_zero.then_some(0);
     let low = all.clone().chain(zero).min().unwrap_or(0);
     let high = all.chain(zero).max().unwrap_or(0);
     let scale = Scale::new(low, high, unit(currency));
-    let slots = points.len().max(other.len()).max(2);
+    let slots = points.len().max(2);
     let x = |n: usize| n as f64 / (slots - 1) as f64;
-    let draw = |minors: &mut dyn Iterator<Item = i64>| {
-        let mut path = String::new();
-        for (n, minor) in minors.enumerate() {
-            let letter = if n == 0 { 'M' } else { 'L' };
-            let (x, y) = (x(n) * 1000.0, scale.down(minor) * 200.0);
-            path += &format!("{letter}{x:.1} {y:.1}");
-        }
-        path
-    };
-    let line = draw(&mut points.iter().map(|p| p.1));
+    let mut line = String::new();
+    for (n, (_, minor)) in points.iter().enumerate() {
+        let letter = if n == 0 { 'M' } else { 'L' };
+        let (x, y) = (x(n) * 1000.0, scale.down(*minor) * 200.0);
+        line += &format!("{letter}{x:.1} {y:.1}");
+    }
     let area = from_zero.then(|| {
         let (end, zero) = (x(points.len().max(1) - 1) * 1000.0, scale.down(0) * 200.0);
         format!("{line}L{end:.1} {zero:.1}L0 {zero:.1}Z")
@@ -118,7 +105,6 @@ pub fn plot(
         format!("{words}|{amount}|{}", height(*minor))
     });
     Plot {
-        other: (!other.is_empty()).then(|| draw(&mut other.iter().copied())),
         area,
         ticks: scale.ticks(currency),
         dot: (
@@ -153,19 +139,13 @@ mod tests {
             vec![point(-5), point(-5)],
         ] {
             for from_zero in [true, false] {
-                let plot = plot(Currency::USD, &all, &[], 0, from_zero);
+                let plot = plot(Currency::USD, &all, 0, from_zero);
                 assert!((2..=7).contains(&plot.ticks.len()), "{:?}", plot.ticks);
                 assert!(!plot.line.contains("NaN") && !plot.line.contains("inf"));
             }
         }
-        let drawn = plot(
-            Currency::USD,
-            &[point(0), point(40_000)],
-            &[1, 2, 3],
-            1,
-            true,
-        );
-        assert_eq!(drawn.line, "M0.0 200.0L500.0 0.0");
-        assert_eq!((drawn.slots, drawn.dot.0.as_str()), (3, "50.00%"));
+        let drawn = plot(Currency::USD, &[point(0), point(40_000)], 1, true);
+        assert_eq!(drawn.line, "M0.0 200.0L1000.0 0.0");
+        assert_eq!((drawn.slots, drawn.dot.0.as_str()), (2, "100.00%"));
     }
 }

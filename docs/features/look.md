@@ -4,7 +4,7 @@ summary: How to select light or dark, and the color that the app uses.
 keywords: theme, dark mode, light mode, color, colour, accent, appearance, violet, gold, magenta, teal
 ---
 
-You can change how Straightline looks. Open **Settings**, then **Look**. The app saves each change immediately.
+You can change how Straightline looks. Open **Settings**, then **Look**. The app saves each change immediately. You can also select light or dark in the menu below your name.
 
 ## Light or dark
 

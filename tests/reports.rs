@@ -10,11 +10,8 @@ use straightline::{
     accounts, demo,
     income::{self, Why},
     money::Currency,
-    months,
     plan::Plan,
-    recurring,
-    spending::Spending,
-    worth,
+    recurring, worth,
 };
 
 fn today() -> Date {
@@ -63,7 +60,7 @@ async fn an_imported_account_gets_a_balance_by_hand() {
     let mut jon = server.ready().await;
     imported(&mut jon).await;
     // Every page says what is missing, and where to add it.
-    for path in ["/overview", "/plan", "/accounts", "/calendar"] {
+    for path in ["/plan", "/accounts", "/calendar"] {
         let page = jon.get(path).await;
         assert!(page.body.contains(r#"href="/accounts/1""#), "{path}");
     }
@@ -102,7 +99,6 @@ async fn an_imported_account_gets_a_balance_by_hand() {
         (60_000, 50_000, 50_000, 47_000)
     );
 
-    assert!(jon.get("/overview").await.body.contains("$470"));
     // The account counts at the end of each month since its first transaction.
     let page = jon.get("/accounts").await.body;
     assert!(page.contains("Net worth") && page.contains("$470.00"));
@@ -322,50 +318,11 @@ async fn deleting_an_account_leaves_no_loose_ends() {
     assert!(page.contains("The property value of Home Loan"));
     for name in ["House", "Home Loan", "Everyday Checking"] {
         assert!(accounts::delete(db, id(name).await).await.unwrap());
-        for path in [
-            "/plan",
-            "/overview",
-            "/recurring",
-            "/income",
-            "/goals",
-            "/calendar",
-        ] {
+        for path in ["/plan", "/recurring", "/income", "/goals", "/calendar"] {
             assert_eq!(jon.get(path).await.status, StatusCode::OK, "{name} {path}");
         }
     }
     assert!(!accounts::delete(db, card).await.unwrap());
-}
-
-#[tokio::test]
-async fn spending_adds_up() {
-    let server = Server::start().await;
-    let db = &server.app.db;
-    let mut jon = server.ready().await;
-    demo::fill(db, today()).await.unwrap();
-    let spending = Spending::load(db).await.unwrap();
-    let start = months::first(today()).saturating_sub(1.month());
-    let end = start.last_of_month();
-    // Card payments, moves between accounts and recurring payments aren't part of it.
-    let expected: i64 = sqlx::query_scalar(
-        "SELECT -SUM(transactions.amount) FROM transactions JOIN accounts ON accounts.id = transactions.account_id
-             AND accounts.kind NOT IN ('mortgage', 'loan')
-         LEFT JOIN recurring ON recurring.id = transactions.recurring_id
-         WHERE transactions.day BETWEEN ? AND ? AND is_transfer = 0 AND transactions.amount < 0
-             AND recurring.state IS NOT 'active'",
-    )
-    .bind(start.to_string())
-    .bind(end.to_string())
-    .fetch_one(db)
-    .await
-    .unwrap();
-    assert!(expected > 50_000);
-    assert_eq!(spending.spent(start, end), expected);
-    let home = jon.get("/overview?range=1y").await;
-    assert!(home.body.contains("Spending in ") && !home.body.contains("/spending"));
-    assert_eq!(jon.get("/spending").await.status, StatusCode::NOT_FOUND);
-    for path in ["/overview?range=all", "/overview?range=x"] {
-        assert_eq!(jon.get(path).await.status, StatusCode::OK, "{path}");
-    }
 }
 
 #[tokio::test]

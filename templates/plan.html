@@ -35,6 +35,18 @@
 {% macro bill(a) %}<li><span class="ic">{{ crate::ui::icon(a.look, 20, 1.8) }}</span><a class="col plain" href="{% if let Some(id) = a.item %}/recurring?open={{ id }}#item-{{ id }}{% else %}/recurring{% endif %}"><span>{{ a.name }}</span><small>{% match a.when %}{% when When::Paid %}Paid {{ a.day.strftime("%b %-d") }}{% when When::Late %}Expected {{ a.day.strftime("%b %-d") }}{% when When::Due %}{% if crate::ui::same(a.day, today) %}Today{% else %}{{ a.day.strftime("%a, %b %-d") }}{% endif %}{% endmatch %}</small></a><b>{% if a.about %}~{% endif %}{{ now.money(a.minor) }}</b></li>{% endmacro %}
 {% block main %}
 {% if needs_someone %}<a class="note attention" href="/accounts">{{ crate::ui::icon("alert", 18, 2.2) }}<span>A bank connection needs you</span><b>See what to do</b></a>{% endif %}
+{% if let Some(added) = added %}
+<div class="note done" role="status">{{ crate::ui::icon("check", 18, 2.2) }}<span>{% if *added == 0 %}Nothing new in that file.{% else %}{{ crate::ui::counted(*added, "transaction") }} added.{% endif %}{% if skipped > 0 %} {{ crate::ui::count(skipped) }} already here, skipped.{% endif %}</span></div>
+{% endif %}
+{% if is_empty %}
+<div class="runway-page">
+  <section class="hero" aria-labelledby="start">
+    <div class="lead-number"><h1 id="start">You’re in, {{ shell.me.name }}</h1><p class="huge words">Bring in your money</p><span class="under">Your plan shows what is safe to spend until payday. It starts once Straightline can see an account. Pick one way, and add another later if you like.</span></div>
+    <svg class="plot sample" width="100%" height="150" viewBox="0 0 1000 150" preserveAspectRatio="none" aria-hidden="true"><path class="next-area" d="M0 12H140V38H330V52H520V104H760V120H1000V150H0Z"/><path class="next-line" d="M0 12H140V38H330V52H520V104H760V120H1000"/></svg>
+  </section>
+  {% include "_sources.html" %}
+</div>
+{% else %}
 <div id="plan" hx-target="#plan" hx-select="#plan" hx-swap="outerHTML">
 <div class="runway-page">
   <section class="hero" aria-labelledby="left">
@@ -50,7 +62,8 @@
         </div>
       </div>
     </div>
-    {% if is_now() %}<div class="hints">{% call al::notes(now, old, today) %}{% endcall %}</div>{% endif %}
+    {% if is_now() %}<div class="hints">{% call al::notes(now, old, today) %}{% endcall %}</div>
+    <details class="math"><summary>How this adds up{{ crate::ui::icon("down", 16, 2.2) }}</summary>{% call al::sum(now) %}{% endcall %}</details>{% endif %}
     <div class="scroll runway" tabindex="0" role="region" aria-label="{% if now.is_checking %}Checking balance{% else %}Balance{% endif %} day by day" data-days><div>
       {% if let Some(l) = runway.lines %}
       <svg class="plot" width="100%" height="300" aria-hidden="true">
@@ -160,4 +173,5 @@
 </div>
   {% if is_now() %}<div class="plan-bar" aria-hidden="true"><span>{% if now.left() < 0 %}Over your plan{% else %}Safe to spend{% endif %}</span><b>{{ crate::ui::whole(now.money(now.left().saturating_abs())) }}</b></div>{% endif %}
 </div>
+{% endif %}
 {% endblock %}

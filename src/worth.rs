@@ -4,12 +4,11 @@
 use std::collections::HashMap;
 
 use anyhow::{Context, Result};
-use jiff::{ToSpan, civil::Date};
+use jiff::civil::Date;
 use sqlx::SqlitePool;
 
 use crate::{
     accounts::Kind,
-    cycles::days_between,
     money::{Currency, Money},
 };
 
@@ -187,22 +186,6 @@ pub fn since(all: &[Account], currency: Currency) -> Option<Date> {
     counted.filter_map(Account::since).min()
 }
 
-/// The net worth at the end of some days up to `to`: all of them, or evenly spread ones if
-/// there are many. The last day is always there.
-pub fn over_time(all: &[Account], currency: Currency, from: Date, to: Date) -> Vec<(Date, i64)> {
-    const MOST: i64 = 370;
-    let days = days_between(from, to).max(0);
-    let step = days / MOST + 1;
-    let first = days % step;
-    (first..=days)
-        .step_by(usize::try_from(step).unwrap_or(1))
-        .map(|n| {
-            let day = from.saturating_add(n.days());
-            (day, total(all, currency, day).minor)
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,16 +233,5 @@ mod tests {
         let mut empty = account(Kind::Checking, false);
         empty.balances.clear();
         assert_eq!((empty.latest(), empty.since()), (None, None));
-    }
-
-    #[test]
-    fn long_stretches_have_fewer_points_and_end_on_the_last_day() {
-        let all = [account(Kind::Checking, false)];
-        let to = date(2026, 12, 26);
-        for from in [date(2026, 12, 26), date(2026, 11, 1), date(2019, 3, 7)] {
-            let days = over_time(&all, Currency::USD, from, to);
-            assert!(days.len() <= 372);
-            assert_eq!(days.last(), Some(&(to, 4_950)));
-        }
     }
 }

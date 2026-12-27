@@ -20,7 +20,7 @@ For each card, the owner asked for the balance, the minimum payment, the additio
 
 These details are part of the code, but the owner did not confirm them yet:
 
-- The app opens on **Plan**. The page that was **Home** has the name **Overview**.
+- The app opens on **Plan**. The page that was **Home** got the name **Overview**. [Plan replaces Overview, and each person has a menu](0015-one-first-page.md) removes that page.
 - A minimum payment counts only if it is due before the next payday.
 - The minimum and the additional payment are both part of the card pay-down. New spending counts on the day of the purchase, and not again.
 - A person types the minimum payment, the due day and the interest rate, because banks usually do not send them.

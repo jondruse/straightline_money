@@ -30,7 +30,7 @@ async fn every_change_needs_a_form_token() {
             assert_eq!(page.status, StatusCode::FORBIDDEN, "{path}");
         }
     }
-    assert_eq!(jon.get("/").await.status, StatusCode::OK);
+    assert_eq!(jon.get("/plan").await.status, StatusCode::OK);
 }
 
 #[tokio::test]
@@ -107,11 +107,11 @@ async fn signing_in_and_out() {
         jon.submit("/sign-in", "/sign-in", &fields).await.location(),
         "/"
     );
-    assert!(jon.get("/").await.body.contains("You’re in, Jon"));
+    assert!(jon.get("/plan").await.body.contains("You’re in, Jon"));
 
     let copied = jon.clone();
     assert_eq!(
-        jon.submit("/", "/sign-out", &[]).await.location(),
+        jon.submit("/plan", "/sign-out", &[]).await.location(),
         "/sign-in"
     );
     assert_eq!(jon.get("/").await.location(), "/sign-in");
@@ -187,7 +187,7 @@ async fn old_sessions_expire_and_used_ones_are_extended() {
             .unwrap();
     };
     set(60).await;
-    let page = jon.get("/").await;
+    let page = jon.get("/plan").await;
     assert_eq!(page.status, StatusCode::OK);
     assert!(page.set_cookies()[0].contains("Max-Age=2592000"));
     assert!(jon.get("/").await.set_cookies().is_empty());
@@ -225,7 +225,7 @@ async fn resetting_a_password_signs_out_every_browser() {
 async fn pages_load_nothing_from_other_sites() {
     let server = Server::start().await;
     let mut jon = server.ready().await;
-    let home = jon.get("/").await;
+    let home = jon.get("/plan").await;
     let policy = home.headers["content-security-policy"].to_str().unwrap();
     assert!(policy.starts_with("default-src 'none'"));
     assert!(!policy.contains("http") && !policy.contains("unsafe"));
@@ -236,7 +236,6 @@ async fn pages_load_nothing_from_other_sites() {
     assert_eq!(css.status, StatusCode::OK);
     assert!(!css.body.contains("//fonts") && !css.body.contains("https:"));
     for path in [
-        "/",
         "/household",
         "/import",
         "/transactions",
@@ -247,7 +246,6 @@ async fn pages_load_nothing_from_other_sites() {
         "/income",
         "/net-worth",
         "/accounts/new",
-        "/overview",
         "/plan",
         "/goals",
         "/goals/new",
@@ -283,7 +281,7 @@ async fn the_health_check_needs_no_login_and_sets_no_cookies() {
 async fn the_app_can_be_installed() {
     let server = Server::start().await;
     let mut jon = server.ready().await;
-    let home = jon.get("/").await;
+    let home = jon.get("/plan").await;
     assert!(
         home.body
             .contains(r#"rel="manifest" href="/assets/app.webmanifest?v=3""#)

@@ -11,7 +11,9 @@ A plan starts on each payday and ends on the day before the next payday. It divi
 - **Savings:** money that you put away.
 - **Safe to spend:** the remaining money. You can use it for all other purchases.
 
-**Plan** is the first page after you log in. The large number at the top is the amount that is safe to spend. Below it, a [chart](#the-chart) shows your balance on each day. Then the page shows each group with its total. **Overview** shows a summary of the plan, with the full calculation.
+**Plan** is the first page after you log in. The large number at the top is the amount that is safe to spend. Below it, a [chart](#the-chart) shows your balance on each day. Then the page shows each group with its total. To see the full calculation, select **How this adds up**.
+
+If there are no accounts, the page shows how to bring in your money: connect your banks, import files, or add an account manually. The page also tells you if a bank connection needs your attention.
 
 On a small screen, a bar at the bottom shows the amount when the large number is not visible. The plan operates correctly if you do not give categories to your transactions.
 
@@ -175,7 +177,7 @@ Straightline compares the plan with the balance of your checking accounts. First
 - Savings that you did not move yet.
 - Money that must go to your cards and loans.
 
-If the result is less than the plan has, Straightline uses the smaller amount. **Not in checking** on the **Overview** page shows the difference. This check operates only if Straightline knows the balances.
+If the result is less than the plan has, Straightline uses the smaller amount. **Not in checking** below **How this adds up** shows the difference. This check operates only if Straightline knows the balances.
 
 ## Related
 
@@ -183,6 +185,7 @@ If the result is less than the plan has, Straightline uses the smaller amount. *
 - Decision: [Plan is the first page, and each card has its own payment](../decisions/0012-plan-first-with-card-payments.md)
 - Decision: [Loans are next to the cards in the plan](../decisions/0013-loans-in-the-plan.md)
 - Decision: [One look for all pages, with colors that each person selects](../decisions/0014-one-look-with-choices.md)
+- Decision: [Plan replaces Overview, and each person has a menu](../decisions/0015-one-first-page.md)
 - Decision: [Count loan payments as spending](../decisions/0008-transfers-and-loan-payments.md)
 - Changelog: [A new look](../changelog/2026-12-27-new-look.md)
 - Changelog: [Loans in the plan, and an Income page](../changelog/2026-12-27-loans-and-income.md)

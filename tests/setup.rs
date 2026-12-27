@@ -134,7 +134,7 @@ async fn the_key_is_shown_until_setup_moves_on_and_never_again() {
     let key = server.key();
     let mut jon = server.claimed().await;
     // Leaving early comes back here, so nobody misses it by closing the tab.
-    for path in ["/", "/household", "/setup/household"] {
+    for path in ["/plan", "/household", "/setup/household"] {
         assert_eq!(jon.get(path).await.location(), "/setup/server");
     }
     assert!(jon.get("/setup/server").await.body.contains(&key));
@@ -142,7 +142,7 @@ async fn the_key_is_shown_until_setup_moves_on_and_never_again() {
     let next = jon.submit("/setup/server", "/setup/server", &[]).await;
     assert_eq!(next.location(), "/setup/household");
     assert_eq!(jon.get("/setup/server").await.location(), "/");
-    for path in ["/", "/household", "/setup/household"] {
+    for path in ["/plan", "/household", "/setup/household"] {
         let page = jon.get(path).await;
         assert_eq!(page.status, StatusCode::OK);
         assert!(!page.body.contains(&key), "{path}");

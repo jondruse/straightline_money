@@ -24,7 +24,7 @@ If the balance of a connected account is more than three days old, the list show
 
 ## Net worth
 
-Net worth is the value of all that you own, minus all that you owe. The chart on **Accounts** shows it at the end of each month, for a maximum of 12 months. If you changed the value of a property in that time, the chart shows the largest change. **Overview** shows a chart that you can set to different periods.
+Net worth is the value of all that you own, minus all that you owe. The chart on **Accounts** shows it at the end of each month, for a maximum of 12 months. If you changed the value of a property in that time, the chart shows the largest change.
 
 Straightline does not know the balance of each day. It calculates the days between two known balances from the transactions. For loans, mortgages and property, it uses the last known balance.
 

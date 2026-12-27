@@ -54,7 +54,6 @@ The docs and the app use each of these words with one meaning.
 | Look | If the app is light or dark, and its accent color |
 | Minimum payment | The smallest amount that a card company tells you to pay each month |
 | New spending | Purchases with a card since the last payday, minus refunds. For a HELOC, the money that you borrowed |
-| Overview | The page with a summary of all your data |
 | Pay period | The days from one payday to the day before the next payday |
 | Payday | The day when your largest regular income arrives |
 | Payee | The name of the person or company on a transaction |

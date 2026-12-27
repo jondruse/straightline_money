@@ -184,7 +184,25 @@ pub async fn look_page(
     })
 }
 
-pub async fn save_look(State(app): AppState, Extension(me): Me, Form(look): Form<Theme>) -> Result {
+/// The menu of a person sends only light or dark, so the color stays as it is.
+#[derive(Deserialize)]
+pub struct Look {
+    mode: String,
+    accent: Option<String>,
+}
+
+pub async fn save_look(
+    State(app): AppState,
+    Extension(me): Me,
+    headers: HeaderMap,
+    Form(look): Form<Look>,
+) -> Result {
+    let token = cookie(&headers, SESSION_COOKIE).unwrap_or_default();
+    let before = theme::of_session(&app.db, &token).await?;
+    let look = Theme {
+        mode: look.mode,
+        accent: look.accent.unwrap_or(before.accent),
+    };
     if !theme::choose(&app.db, me.id, &look).await? {
         return Ok(pages::stale_form());
     }

@@ -4,7 +4,7 @@
 {% block main %}
 <header class="page-head"><h1>More</h1></header>
 <section class="card">
-  {% for (path, icon, label) in [("/accounts", "bank", "Accounts"), ("/income", "income", "Income"), ("/calendar", "calendar", "Calendar"), ("/goals", "goal", "Goals"), ("/import", "file", "Import a file"), ("/settings", "settings", "Settings"), ("/docs", "book", "Docs")] %}
+  {% for (path, icon, label) in [("/income", "income", "Income"), ("/calendar", "calendar", "Calendar"), ("/goals", "goal", "Goals"), ("/import", "file", "Import a file"), ("/settings", "settings", "Settings"), ("/docs", "book", "Docs")] %}
   <a class="row tall" href="{{ path }}"><span class="tile">{{ crate::ui::icon(icon, 20, 1.9) }}</span><span class="row-words"><span>{{ label }}</span></span>{{ crate::ui::icon("next", 18, 1.9) }}</a>
   {% endfor %}
 </section>

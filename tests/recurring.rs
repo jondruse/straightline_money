@@ -441,12 +441,6 @@ async fn the_page_can_confirm_dismiss_and_cancel() {
     assert!(page.body.contains(&words));
     assert!(page.body.contains("Is Corner Coffee recurring?"));
     assert!(page.body.contains("Looks right"));
-    assert!(
-        jon.get("/overview")
-            .await
-            .body
-            .contains("StreamBox went up")
-    );
 
     jon.submit("/recurring", "/recurring/confirm", &[])
         .await
@@ -454,20 +448,11 @@ async fn the_page_can_confirm_dismiss_and_cancel() {
     assert!(!jon.get("/recurring").await.body.contains("Looks right"));
     let stream = one(db, "StreamBox").await;
     let (id, day) = (stream.id.to_string(), stream.charges[2].day.to_string());
-    let fields = [
-        ("id", id.as_str()),
-        ("flag", "went_up"),
-        ("day", &day),
-        ("back", "overview"),
-    ];
-    let page = jon.submit("/overview", "/recurring/seen", &fields).await;
-    assert_eq!(page.location(), "/overview");
-    assert!(
-        !jon.get("/overview")
-            .await
-            .body
-            .contains("StreamBox went up")
-    );
+    let fields = [("id", id.as_str()), ("flag", "went_up"), ("day", &day)];
+    let page = jon.submit("/recurring", "/recurring/seen", &fields).await;
+    assert_eq!(page.location(), "/recurring");
+    let page = jon.get("/recurring").await.body;
+    assert!(!page.contains("StreamBox went up"));
 
     let coffee = one(db, "Corner Coffee").await.id;
     let path = format!("/recurring/{coffee}/track");

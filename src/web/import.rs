@@ -424,7 +424,7 @@ pub async fn submit(
     }
     let (added, skipped) = save(&mut tx, &page.parts).await?;
     tx.commit().await?;
-    Ok(Redirect::to(&format!("/overview?added={added}&skipped={skipped}")).into_response())
+    Ok(Redirect::to(&format!("/plan?added={added}&skipped={skipped}")).into_response())
 }
 
 pub async fn cancel(State(app): AppState, Path(id): Path<i64>) -> Result {

@@ -45,7 +45,7 @@ There is no published image yet, so Docker builds Straightline from the source. 
 6. Open `http://YOUR-SERVER:8080` in a browser.
 7. Enter the setup code and make the first login.
 8. Save a copy of the key when Straightline shows it.
-9. Open **Household** to invite other people.
+9. Select your name in the menu, then **People in your household**, to invite other people.
 
 ## Try it with made-up data
 

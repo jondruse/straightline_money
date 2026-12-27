@@ -24,7 +24,6 @@ pub mod plan;
 pub mod recurring;
 pub mod send;
 pub mod simplefin;
-pub mod spending;
 pub mod sync;
 pub mod theme;
 pub mod transactions;

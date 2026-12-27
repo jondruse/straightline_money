@@ -15,7 +15,7 @@ The owner did not like the look of the app, and asked for different designs of t
 - **Plan**, **Recurring**, **Accounts** and **Income** start with one large number and a chart. The details are below the chart.
 - The switch for each recurring payment is in its details, and not in the list.
 - The list on **Recurring** does not show payments for loans, because **Plan** shows them with their loans. This replaces that part of [Loans are next to the cards in the plan](0013-loans-in-the-plan.md).
-- **Plan** does not show the subtraction after each group, or how a balance changed. This replaces the order of the page in [Plan is the first page, and each card has its own payment](0012-plan-first-with-card-payments.md). **Overview** shows the full calculation.
+- **Plan** does not show the subtraction after each group, or how a balance changed. This replaces the order of the page in [Plan is the first page, and each card has its own payment](0012-plan-first-with-card-payments.md). **How this adds up** shows the full calculation.
 - Each person selects light or dark, and one accent color that light and dark share. The app starts with violet. At first, each person selected a color for light and a different one for dark. The owner said that this control is not necessary.
 - The icon of the app is the logo in white on violet. It does not change with the accent color.
 - The font is Hanken Grotesk. It is part of the program, as the other files are.

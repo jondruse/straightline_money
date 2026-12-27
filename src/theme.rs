@@ -21,7 +21,7 @@ pub const ACCENTS: [(&str, &str); 5] = [
 /// The classes for a page without a person, such as the sign-in page.
 pub const USUAL: &str = "theme-auto accent-violet";
 
-#[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow)]
 pub struct Theme {
     #[sqlx(rename = "theme")]
     pub mode: String,

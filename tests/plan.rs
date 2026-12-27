@@ -332,7 +332,7 @@ async fn nothing_known_is_no_trouble() {
 }
 
 #[tokio::test]
-async fn home_and_the_plan_page_agree() {
+async fn the_plan_page_is_the_first_one() {
     let server = Server::start().await;
     let mut jon = server.ready().await;
     let db = &server.app.db;
@@ -345,10 +345,9 @@ async fn home_and_the_plan_page_agree() {
     save(db, checking, &[(today, -1_000, "TOY <STORE>")]).await;
     load(db, today).await;
     // The plan is the first page.
-    assert_eq!(jon.get("/").await.location(), "/plan");
-    let home = jon.get("/overview").await.body;
-    assert!(home.contains("Safe to spend until payday"));
-    assert!(home.contains("$2,950"));
+    let page = jon.get("/").await;
+    assert_eq!(page.status, StatusCode::TEMPORARY_REDIRECT);
+    assert_eq!(page.location(), "/plan");
     let page = jon.get("/plan").await.body;
     assert!(page.contains("Everything is paid until payday") && page.contains("$2,950"));
     assert!(page.contains("Safe to spend until ") && page.contains("Previous pay period"));
@@ -365,11 +364,13 @@ async fn home_and_the_plan_page_agree() {
     }
     // Less in checking than the number says is worth a warning.
     balance(db, checking, today, 50_000).await;
-    let home = jon.get("/overview").await.body;
-    assert!(home.contains("$2,450 is held back"));
+    let page = jon.get("/plan").await.body;
+    assert!(page.contains("$2,450 is held back"));
+    assert!(page.contains("<dt>Not in checking</dt><dd>−$2,450.00</dd>"));
 
     // Old links still work, and lead nowhere else.
     assert_eq!(jon.get("/budget").await.location(), "/plan");
+    assert_eq!(jon.get("/overview").await.location(), "/plan");
     assert_eq!(jon.get("/subscriptions").await.location(), "/recurring");
     assert_eq!(jon.get("/subscriptions/7").await.location(), "/recurring/7");
     let odd = jon.get("/subscriptions/x%2F..").await;
@@ -554,7 +555,7 @@ async fn the_form_changes_the_plan() {
     )));
     assert!(page.contains("<b>$300.50</b>"));
     assert!(page.contains("Add minimum") && page.contains("Add rate"));
-    assert!(jon.get("/overview").await.body.contains("$2,449.50"));
+    assert!(page.contains("<dt>Safe to spend</dt><dd>$2,449.50</dd>"));
     // The buttons work without scripts, and stop at nothing and at what is owed.
     for (amount, step, after) in [
         ("300.50", "more", 32_550),

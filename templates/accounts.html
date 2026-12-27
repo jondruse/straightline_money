@@ -1,7 +1,7 @@
 {% extends "app.html" %}
 {% block title %}Accounts{% endblock %}
 {% block at_accounts %} class="on" aria-current="page"{% endblock %}
-{% block tab_more %} aria-current="page"{% endblock %}
+{% block tab_accounts %} aria-current="page"{% endblock %}
 {% macro check(id, label) %}<form method="post" action="/connections/{{ id }}/sync" data-busy="Checking…"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn">{{ label }}</button></form>{% endmacro %}
 {% macro open() %}<a class="btn" href="{{ simplefin }}" target="_blank" rel="noopener noreferrer">Open SimpleFIN{{ crate::ui::icon("external", 16, 1.9) }}</a>{% endmacro %}
 {% macro saves(id, path) %}method="post" action="/accounts/{{ id }}{{ path }}" hx-post="/accounts/{{ id }}{{ path }}" hx-target="#accounts" hx-select="#accounts" hx-swap="outerHTML"{% endmacro %}
@@ -10,7 +10,6 @@
 {% if groups.is_empty() && connections.is_empty() %}
 <header class="page-head"><h1>Accounts</h1></header>
 {% include "_sources.html" %}
-<p><a href="/accounts/new">Or add an account by hand</a></p>
 {% else %}
 <div class="runway-page" id="accounts">
   {% if let Some(checked) = news.checked %}

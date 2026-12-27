@@ -220,10 +220,20 @@ document.addEventListener("htmx:sendError", (event) => {
 });
 
 // Shows a new look at once. The form is saved at the same time.
-document.querySelector("[data-look]")?.addEventListener("change", (event) => {
-  const { mode, accent } = event.currentTarget.elements;
-  document.documentElement.className = `theme-${mode.value} accent-${accent.value}`;
-});
+const looks = document.querySelectorAll("[data-look]");
+for (const form of looks) {
+  form.addEventListener("change", () => {
+    const { classList } = document.documentElement;
+    for (const [name, kind] of [["mode", "theme-"], ["accent", "accent-"]]) {
+      const value = form.elements[name]?.value;
+      if (!value) continue;
+      for (const old of [...classList]) if (old.startsWith(kind)) classList.remove(old);
+      classList.add(kind + value);
+      // The menu and the settings page show the same choice.
+      for (const { elements } of looks) if (elements[name]) elements[name].value = value;
+    }
+  });
+}
 
 // A long chart starts at today, with a few days before it.
 for (const days of document.querySelectorAll("[data-days]")) {
