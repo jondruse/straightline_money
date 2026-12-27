@@ -746,6 +746,11 @@ impl Item {
     }
 
     /// The name of its icon and color.
+    /// Whether to say so before it's due.
+    pub fn reminds(&self) -> bool {
+        self.kind == Kind::Bill
+    }
+
     pub fn look(&self) -> &str {
         let category = self.category.as_ref().map(|c| c.look.as_str());
         match (self.service, category) {

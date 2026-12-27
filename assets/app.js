@@ -192,13 +192,14 @@ function update(old, fresh, form) {
 
 document.addEventListener("htmx:beforeSwap", (event) => {
   const { target, xhr, requestConfig } = event.detail;
-  if (target.id !== "plan") return;
+  if (!["plan", "recurring"].includes(target.id)) return;
   event.detail.shouldSwap = false;
   const page = new DOMParser().parseFromString(xhr.responseText, "text/html");
-  const fresh = page.getElementById("plan");
+  const fresh = page.getElementById(target.id);
   // This is another page if the login ended, or if something went wrong.
   if (!fresh) return location.reload();
   const form = requestConfig.elt;
+  const focused = document.activeElement?.id;
   const details = target.querySelector(".card-details");
   // An amount that changes doesn't close the details of a card.
   if (details && form.matches(".step-form")) {
@@ -207,9 +208,18 @@ document.addEventListener("htmx:beforeSwap", (event) => {
     const button = details.parentElement.querySelector(".square");
     card?.querySelector(".square").replaceWith(page.importNode(button, true));
   }
+  // Only one of a name can be open, so the old one would close the new one.
+  if (form.matches(".flip")) {
+    for (const item of target.querySelectorAll("details[name]")) item.removeAttribute("name");
+  }
   update(target, fresh, form);
   window.htmx.process(target);
   if (!details) target.querySelector(".card-details input:not([type=hidden])")?.focus();
+  // What moved to another part of the page is a new element there.
+  if (focused && document.activeElement?.id !== focused && form.matches(".flip")) {
+    document.getElementById(focused)?.focus({ preventScroll: true });
+  }
+  markBars();
 });
 
 // Without a connection, the amount goes back to the one that was saved.
@@ -217,6 +227,8 @@ document.addEventListener("htmx:sendError", (event) => {
   for (const input of event.detail.elt.querySelectorAll?.(".amt input") ?? []) {
     input.value = input.defaultValue;
   }
+  const flip = event.detail.elt.closest?.(".flip")?.querySelector(".sw");
+  if (flip) flip.checked = flip.defaultChecked;
 });
 
 // Shows a new look at once. The form is saved at the same time.
@@ -273,7 +285,7 @@ markBars();
 let wereOpen = null;
 document.addEventListener("htmx:beforeSwap", (event) => {
   const { target } = event.detail;
-  if (!["recurring", "accounts", "income"].includes(target.id)) return;
+  if (!["accounts", "income"].includes(target.id)) return;
   const items = [...target.querySelectorAll(".it")];
   for (const item of items) item.removeAttribute("name");
   // The other pages say themselves which one is open.

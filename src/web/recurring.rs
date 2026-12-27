@@ -55,11 +55,34 @@ struct Due {
 }
 
 /// One charge in the details.
-struct Bar {
-    price: String,
-    when: String,
-    height: i64,
-    went_up: bool,
+pub struct Bar {
+    pub price: String,
+    pub when: String,
+    pub height: i64,
+    pub went_up: bool,
+}
+
+/// The switches are on Plan too. There they also know the day of the payment and the start of
+/// the period, to come back to the same place.
+pub type Place = Option<(Date, Date)>;
+pub const NOWHERE: Place = None;
+
+/// The latest charges, the oldest first.
+pub fn bars(item: &Item) -> Vec<Bar> {
+    let shown = &item.charges[item.charges.len().saturating_sub(CHARGES)..];
+    let most = shown.iter().map(|c| c.cents).max().unwrap_or(0);
+    let style = match item.every {
+        Every::Year => "%Y",
+        Every::Week | Every::TwoWeeks => "%b %-d",
+        _ => "%b",
+    };
+    let bars = shown.iter().enumerate().map(|(n, c)| Bar {
+        price: short_price(item.money(c.cents)),
+        when: c.day.strftime(style).to_string(),
+        height: height(c.cents, most, CHARGE_HEIGHT),
+        went_up: n > 0 && !item.varies() && c.cents > shown[n - 1].cents,
+    });
+    bars.collect()
 }
 
 struct Row<'a> {
@@ -98,19 +121,6 @@ impl<'a> Row<'a> {
         let late = plan.allocated.iter().filter(mine);
         let late = late.clone().find(|a| a.when == When::Late).map(|a| a.day);
         let day = |day: Date| day.strftime("%b %-d").to_string();
-        let shown = &item.charges[item.charges.len().saturating_sub(CHARGES)..];
-        let most = shown.iter().map(|c| c.cents).max().unwrap_or(0);
-        let style = match item.every {
-            Every::Year => "%Y",
-            Every::Week | Every::TwoWeeks => "%b %-d",
-            _ => "%b",
-        };
-        let bars = shown.iter().enumerate().map(|(n, c)| Bar {
-            price: short_price(item.money(c.cents)),
-            when: c.day.strftime(style).to_string(),
-            height: height(c.cents, most, CHARGE_HEIGHT),
-            went_up: n > 0 && !item.varies() && c.cents > shown[n - 1].cents,
-        });
         Self {
             when: match (late, item.next(today)) {
                 (Some(late), _) => format!("Expected {}", day(late)),
@@ -118,7 +128,7 @@ impl<'a> Row<'a> {
                 (None, None) => String::new(),
             },
             times: plan.allocated.iter().filter(mine).count(),
-            bars: bars.collect(),
+            bars: bars(item),
             is_open: open == Some(item.id),
             item,
         }
@@ -130,13 +140,6 @@ impl<'a> Row<'a> {
             _ if !self.item.is_active() => "Not counted".into(),
             0 | 1 => self.item.every.label().into(),
             times => format!("{}, {times} times", self.item.every.label()),
-        }
-    }
-
-    fn charge_words(&self) -> String {
-        match self.bars.len() {
-            1 => "Last charge".into(),
-            count => format!("Last {count} charges"),
         }
     }
 }
@@ -330,37 +333,45 @@ pub async fn seen(State(app): AppState, Form(form): Form<Seen>) -> Result {
     Ok(Redirect::to(PAGE).into_response())
 }
 
-#[derive(Deserialize)]
-pub struct Track {
-    /// A switch, so it's missing when it's off.
+/// A switch in the details of one.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub struct Switch {
+    /// Only one of these is there, and only if it's on.
     tracked: Option<String>,
-    /// Whether the details stay open.
-    #[serde(default)]
+    remind: Option<String>,
+    /// The page whose details stay open: "plan", or anything else for this one.
     stay: String,
+    /// On Plan: the day of the payment, and the first day of the period.
+    day: String,
+    from: String,
 }
 
-/// Back to the list, with the details of one of them open.
-fn back_to(id: i64) -> Response {
-    Redirect::to(&format!("{PAGE}?open={id}#item-{id}")).into_response()
+impl Switch {
+    /// Back to where it was, with the same details open.
+    fn back(&self, id: i64) -> Response {
+        let place = (self.day.parse::<Date>(), self.from.parse::<Date>());
+        let page = match place {
+            (Ok(day), Ok(from)) if self.stay == "plan" => {
+                format!("/plan?from={from}&bill={id}-{day}#bill-{id}-{day}")
+            }
+            _ => format!("{PAGE}?open={id}#item-{id}"),
+        };
+        Redirect::to(&page).into_response()
+    }
 }
 
-pub async fn track(State(app): AppState, Path(id): Path<i64>, Form(form): Form<Track>) -> Result {
+pub async fn track(State(app): AppState, Path(id): Path<i64>, Form(form): Form<Switch>) -> Result {
     recurring::track(&app.db, id, form.tracked.is_some()).await?;
     if form.stay.is_empty() {
         return Ok(Redirect::to(PAGE).into_response());
     }
-    Ok(back_to(id))
+    Ok(form.back(id))
 }
 
-#[derive(Deserialize)]
-pub struct Remind {
-    /// A switch, so it's missing when it's off.
-    remind: Option<String>,
-}
-
-pub async fn remind(State(app): AppState, Path(id): Path<i64>, Form(form): Form<Remind>) -> Result {
+pub async fn remind(State(app): AppState, Path(id): Path<i64>, Form(form): Form<Switch>) -> Result {
     recurring::remind(&app.db, id, form.remind.is_some()).await?;
-    Ok(back_to(id))
+    Ok(form.back(id))
 }
 
 pub async fn cancel(State(app): AppState, Path(id): Path<i64>) -> Result {

@@ -1,9 +1,9 @@
 {% extends "app.html" %}
+{% import "_charge.html" as c %}
 {% block title %}Recurring{% endblock %}
 {% block at_recurring %} class="on" aria-current="page"{% endblock %}
 {% block tab_recurring %} aria-current="page"{% endblock %}
 {% macro seen(ids, flag, day, label) %}<form method="post" action="/recurring/seen"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><input type="hidden" name="id" value="{{ ids }}"><input type="hidden" name="flag" value="{{ flag }}"><input type="hidden" name="day" value="{{ day }}"><button class="btn">{{ label }}</button></form>{% endmacro %}
-{% macro flip(id, path, field, label, words, is_on) %}<form class="flip" method="post" action="/recurring/{{ id }}/{{ path }}" hx-post="/recurring/{{ id }}/{{ path }}" hx-trigger="change" hx-target="#recurring" hx-select="#recurring" hx-swap="outerHTML"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><input type="hidden" name="stay" value="yes"><label for="{{ path }}-{{ id }}">{{ words }}</label><noscript><button class="btn">Save</button></noscript><input class="sw" id="{{ path }}-{{ id }}" type="checkbox" role="switch" name="{{ field }}" value="yes" aria-label="{{ label }}"{% if is_on %} checked{% endif %}></form>{% endmacro %}
 {% block main %}
 {% if is_empty %}
 <header class="page-head with-action"><div><h1>Recurring</h1></div><a class="btn" href="/recurring/new">{{ crate::ui::icon("plus", 18, 1.9) }}Add one</a></header>
@@ -11,7 +11,7 @@
   <p>{% if has_accounts %}Bills, rent and subscriptions show up here once they have charged you a few times.{% else %}Bills, rent and subscriptions show up here once your transactions are in.{% endif %}</p>
   <div>{% if has_accounts %}<a class="btn" href="/import">Import older history</a>{% else %}<a class="btn pri mid" href="/connect">Connect your banks</a>{% endif %}</div></section>
 {% else %}
-<div class="runway-page" id="recurring">
+<div class="runway-page" id="recurring" hx-target="#recurring" hx-select="#recurring" hx-swap="outerHTML">
   <section class="hero" aria-labelledby="cost">
     <div class="top">
       <div class="lead-number"><h1 id="cost">Recurring, every month</h1>{% if let Some(c) = cost %}<span class="huge">{{ crate::ui::whole(c.a_month) }}</span><span class="under">{{ crate::ui::whole(c.a_year) }} over a year{% if c.left_out > 0 %}. {{ c.left_out }} in another currency not included{% endif %}</span>{% else %}<span class="under">Nothing counts in your plan now</span>{% endif %}</div>
@@ -33,11 +33,10 @@
         <details class="it{% if !i.is_active() %} off{% endif %}" id="item-{{ i.id }}" name="item"{% if r.is_open %} open{% endif %}>
           <summary><span class="ic">{{ crate::ui::icon(i.look(), 20, 1.8) }}</span><span class="col"><span class="nm">{{ i.name }}</span><span class="mut">{{ r.every() }}{% if !r.when.is_empty() %}<span class="small-when">, {{ r.when }}</span>{% endif %}</span></span><span class="when">{{ r.when }}</span><b>{{ i.price() }}</b>{{ crate::ui::icon("down", 18, 2.0) }}</summary>
           <div class="more">
-            <div class="col">{% if r.bars.is_empty() %}<span class="mut">No charges yet</span>{% else %}<span class="mut">{{ r.charge_words() }}</span><div class="hist">{% for b in r.bars %}<div{% if b.went_up %} class="went-higher"{% endif %}><b>{{ b.price }}</b><svg width="100%" height="{{ b.height }}" aria-hidden="true"></svg><span>{{ b.when }}</span></div>{% endfor %}</div>{% endif %}</div>
+            <div class="col">{% call c::charges(r.bars) %}{% endcall %}</div>
             <div class="col">
               {% if let Some(a) = i.account %}<div class="kv"><span>Paid with</span><span>{{ a.1 }}</span></div>{% endif %}
-              {% call flip(i.id, "track", "tracked", format!("Count {} in my plan", i.name), "Count it in my plan", i.is_active()) %}{% endcall %}
-              {% if i.is_active() %}{% call flip(i.id, "remind", "remind", format!("Remind me before {} is due", i.name), "Remind me before it’s due", i.kind == Kind::Bill) %}{% endcall %}{% endif %}
+              {% call c::switches(i, shell.csrf, crate::web::recurring::NOWHERE) %}{% endcall %}
               <div class="actions"><a class="btn" href="/recurring/{{ i.id }}">Edit</a>{% if i.is_active() %}<form method="post" action="/recurring/{{ i.id }}/cancel"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn">I cancelled it</button></form>{% endif %}</div>
             </div>
           </div>

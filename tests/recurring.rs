@@ -506,6 +506,56 @@ async fn the_details_of_one_stay_open_after_a_change() {
 }
 
 #[tokio::test]
+async fn the_switches_on_plan_stay_on_plan() {
+    let server = Server::start().await;
+    let db = &server.app.db;
+    let mut jon = server.ready().await;
+    demo::fill(db, straightline_today()).await.unwrap();
+    let id = one(db, "Electric").await.id;
+    let page = jon.get("/plan").await.body;
+    // The row knows the day of the payment and the start of the period.
+    let row = page.split(&format!("id=\"bill-{id}-")).nth(1).unwrap();
+    let day = row.split('"').next().unwrap().to_owned();
+    let from = row.split("name=\"from\" value=\"").nth(1).unwrap();
+    let from = from.split('"').next().unwrap().to_owned();
+    let back = format!("/plan?from={from}&bill={id}-{day}#bill-{id}-{day}");
+    let place = [("stay", "plan"), ("day", &*day), ("from", &*from)];
+    let open = format!("id=\"bill-{id}-{day}\"><details name=\"bill\" open>");
+    assert!(!page.contains(&open));
+
+    let before = one(db, "Electric").await.kind;
+    assert_eq!(before, Kind::Bill);
+    let path = format!("/recurring/{id}/remind");
+    let saved = jon.submit("/plan", &path, &place).await;
+    assert_eq!(saved.location(), back);
+    assert_eq!(one(db, "Electric").await.kind, Kind::Subscription);
+    let link = back.split('#').next().unwrap();
+    assert!(jon.get(link).await.body.contains(&open));
+
+    // It stays there when it doesn't count any more, to count it again.
+    let path = format!("/recurring/{id}/track");
+    let saved = jon.submit("/plan", &path, &place).await;
+    assert_eq!(saved.location(), back);
+    let page = jon.get(link).await.body;
+    let left_out = format!("class=\"bill off\" id=\"bill-{id}-{day}\"");
+    assert!(page.contains(&left_out) && page.contains("Not counted in your plan"));
+    let plan = jon.get("/plan").await.body;
+    assert!(!plan.contains(&format!("id=\"bill-{id}-")));
+    let on = [&place[..], &[("tracked", "yes")]].concat();
+    jon.submit("/plan", &path, &on).await.location();
+    assert_eq!(one(db, "Electric").await.state, State::Active);
+
+    // What isn't a day goes nowhere else.
+    let odd = [("stay", "plan"), ("day", "//example.com"), ("from", "x")];
+    let saved = jon.submit("/plan", &path, &odd).await;
+    assert_eq!(saved.location(), format!("/recurring?open={id}#item-{id}"));
+    for odd in ["x", "1-", "-", "999999-2027-01-02"] {
+        let page = jon.get(&format!("/plan?bill={odd}")).await;
+        assert_eq!(page.status, StatusCode::OK, "{odd}");
+    }
+}
+
+#[tokio::test]
 async fn the_page_agrees_with_the_plan_and_leaves_loans_to_it() {
     let server = Server::start().await;
     let db = &server.app.db;

@@ -14,7 +14,7 @@ The chart shows the next five weeks. Each bar is the total of the payments on th
 
 The list has two parts: the payments before the next payday, and the payments after it. The total of the first part is the money that must still go out in the [plan](plan.md). If Straightline does not know your payday yet, the list uses the end of the month.
 
-Click a payment to see its last charges and to change it:
+Click a payment to see its last charges and to change it. You can also do this on [Plan](plan.md#bills--recurring), but there you cannot select **I cancelled it**.
 
 - **Count it in my plan:** if you set this to off, the payment is not in the plan. It moves to **Not counted**, where you can set it to on again.
 - **Remind me before it’s due:** you get an [alert](alerts.md) before the payment is due.

@@ -64,6 +64,12 @@ The result is the amount that is safe to spend. If your checking accounts do not
 
 This group contains the [recurring payments](recurring-payments.md) from each account and card. A payment for a loan is not in this group, because it counts with [the loan](#loans). The page shows the payments that are not paid yet, in the order of their days. One line shows the payments that are paid. If there is more than one, click the line to see them. An earlier pay period shows each payment that was paid.
 
+Click a payment to see its last charges and to change it. The page stays open, and your change applies immediately:
+
+- **Count it in my plan:** if you set this to off, the plan does not include the payment. The payment stays in the list until you open the page again, so you can set it to on again.
+- **Remind me before it’s due:** you get an [alert](alerts.md) before the payment is due.
+- **Edit:** you can change all the data that you recorded.
+
 Some amounts are different each time. For these, Straightline uses the average of the last four charges.
 
 ## Credit Cards & Loans
@@ -189,6 +195,7 @@ If the result is less than the plan has, Straightline uses the smaller amount. *
 - Decision: [One look for all pages, with colors that each person selects](../decisions/0014-one-look-with-choices.md)
 - Decision: [Plan replaces Overview, and each person has a menu](../decisions/0015-one-first-page.md)
 - Decision: [Count loan payments as spending](../decisions/0008-transfers-and-loan-payments.md)
+- Changelog: [Change a payment on Plan](../changelog/2026-12-27-payment-details-on-plan.md)
 - Changelog: [Icons below the chart on Plan](../changelog/2026-12-27-plan-chart-icons.md)
 - Changelog: [A new look](../changelog/2026-12-27-new-look.md)
 - Changelog: [Loans in the plan, and an Income page](../changelog/2026-12-27-loans-and-income.md)

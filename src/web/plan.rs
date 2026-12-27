@@ -13,6 +13,7 @@ use serde::Deserialize;
 use super::{
     App, AppState, Csrf, Result, Token,
     pages::{self, Shell, today},
+    recurring::{self as recurring_page, Bar},
     render, render_with_problems,
     runway::Runway,
     typed_amount,
@@ -26,7 +27,7 @@ use crate::{
         self, Allocated, Card, CardPlan, Days, Fund, Loan, Pace, Payoff, Period, Plan, Property,
         When,
     },
-    recurring::{self, Item},
+    recurring::{self, Item, State as Status},
     sync, ui,
 };
 
@@ -42,6 +43,8 @@ pub struct Asked {
     from: String,
     /// The card whose details are open.
     edit: String,
+    /// The recurring payment whose details are open, with its day: "5-2027-01-02".
+    bill: String,
     /// What an import just did, for a message at the top.
     added: Option<usize>,
     skipped: usize,
@@ -615,9 +618,72 @@ impl FundView {
     }
 }
 
+/// A recurring payment on one day, with its details.
+struct Bill<'a> {
+    it: Allocated,
+    item: Option<&'a Item>,
+    bars: Vec<Bar>,
+    is_open: bool,
+}
+
+impl<'a> Bill<'a> {
+    /// Bills by day. One that people just stopped counting stays, to count it again.
+    fn all(now: &Period, items: &'a [Item], open: &str) -> Vec<Self> {
+        let open = open.split_once('-');
+        let open = open.and_then(|(id, day)| Some((id.parse::<i64>().ok()?, day.parse().ok()?)));
+        let mut all = now.allocated.clone();
+        let left_out = open.and_then(|(id, day)| {
+            let item = items.iter().find(|i| i.id == id && !i.is_active())?;
+            let is_here = all.iter().any(|a| a.item == Some(id) && a.day == day);
+            (!is_here && (now.start..=now.end).contains(&day)).then_some((item, day))
+        });
+        if let Some((item, day)) = left_out {
+            let paid = item.charges.iter().find(|c| c.day == day);
+            let place = all.partition_point(|a| a.day <= day);
+            let one = Allocated {
+                item: Some(item.id),
+                name: item.name.clone(),
+                look: item.look().to_owned(),
+                day,
+                when: if paid.is_some() {
+                    When::Paid
+                } else {
+                    When::Due
+                },
+                minor: paid.map_or(item.cents(), |c| c.cents),
+                about: paid.is_none() && item.varies(),
+                is_once: false,
+            };
+            all.insert(place, one);
+        }
+        let bill = |it: Allocated| {
+            let item = items.iter().find(|i| Some(i.id) == it.item);
+            Self {
+                bars: item.map(recurring_page::bars).unwrap_or_default(),
+                is_open: open.is_some_and(|(id, day)| it.item == Some(id) && it.day == day),
+                item,
+                it,
+            }
+        };
+        all.into_iter().map(bill).collect()
+    }
+
+    fn is_counted(&self) -> bool {
+        // A cancelled one can still have charges that count.
+        self.item
+            .as_ref()
+            .is_none_or(|i| i.state != Status::Dismissed)
+    }
+
+    /// Where it is on the page, for its switches.
+    fn place(&self, from: &Date) -> recurring_page::Place {
+        Some((self.it.day, *from))
+    }
+}
+
 #[derive(Template)]
 #[template(path = "plan.html")]
-struct Page {
+struct Page<'a> {
     shell: Shell,
     needs_someone: bool,
     /// What an import just added, and what was there already.
@@ -627,6 +693,7 @@ struct Page {
     is_empty: bool,
     today: Date,
     now: Period,
+    bills: Vec<Bill<'a>>,
     before: Option<Neighbor>,
     after: Option<Neighbor>,
     old: Option<Date>,
@@ -642,7 +709,7 @@ struct Page {
     saving: Option<Stepper>,
 }
 
-impl Page {
+impl Page<'_> {
     fn is_now(&self) -> bool {
         self.after.is_none()
     }
@@ -670,15 +737,19 @@ impl Page {
     }
 
     /// Bills by day. For an earlier plan, that's all of them, and they are paid.
-    fn bills(&self) -> Vec<&Allocated> {
-        let all = self.now.allocated.iter();
-        all.filter(|a| !self.is_now() || !a.is_paid()).collect()
+    fn open_bills(&self) -> Vec<&Bill<'_>> {
+        let all = self.bills.iter();
+        all.filter(|b| !self.is_now() || !b.it.is_paid()).collect()
     }
 
     /// What is paid already in this plan.
-    fn paid_bills(&self) -> Vec<&Allocated> {
-        let all = self.now.allocated.iter();
-        all.filter(|a| self.is_now() && a.is_paid()).collect()
+    fn paid_bills(&self) -> Vec<&Bill<'_>> {
+        let all = self.bills.iter();
+        all.filter(|b| self.is_now() && b.it.is_paid()).collect()
+    }
+
+    fn has_open_paid(&self) -> bool {
+        self.paid_bills().iter().any(|b| b.is_open)
     }
 
     /// "Paycheck, Dec 23", or "Income since Dec 23" if there is more than one.
@@ -779,6 +850,7 @@ async fn show(
             homes.push(HomeView::new(home, &now, mine.map(view).collect()));
         }
     }
+    let items = recurring::load(&app.db).await?;
     let others = now.loans.iter().filter(|l| l.property.is_none());
     let page = Page {
         shell: Shell::load(app, headers, csrf).await?,
@@ -800,6 +872,7 @@ async fn show(
         saving: now.funds.is_empty().then(|| {
             Stepper::new("saving".into(), "This paycheck", &now, saving, most).or_typed(typed_ref)
         }),
+        bills: Bill::all(&now, &items, &asked.bill),
         now,
         before: before.map(|days| neighbor(days, previous)),
         after: after.map(|days| neighbor(days, next)),

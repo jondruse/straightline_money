@@ -1,5 +1,6 @@
 {% extends "app.html" %}
 {% import "_allocated.html" as al %}
+{% import "_charge.html" as c %}
 {% import "_field.html" as f %}
 {% import "_stepper.html" as st %}
 {% block title %}Plan{% endblock %}
@@ -32,7 +33,8 @@
         </form>
         {% endif %}
 {% endmacro %}
-{% macro bill(a) %}<li><span class="ic">{{ crate::ui::icon(a.look, 20, 1.8) }}</span><a class="col plain" href="{% if let Some(id) = a.item %}/recurring?open={{ id }}#item-{{ id }}{% else %}/recurring{% endif %}"><span>{{ a.name }}</span><small>{% match a.when %}{% when When::Paid %}Paid {{ a.day.strftime("%b %-d") }}{% when When::Late %}Expected {{ a.day.strftime("%b %-d") }}{% when When::Due %}{% if crate::ui::same(a.day, today) %}Today{% else %}{{ a.day.strftime("%a, %b %-d") }}{% endif %}{% endmatch %}</small></a><b>{% if a.about %}~{% endif %}{{ now.money(a.minor) }}</b></li>{% endmacro %}
+{% macro line(b) %}{% let it = b.it %}<span class="ic">{{ crate::ui::icon(it.look, 20, 1.8) }}</span><span class="col"><span>{{ it.name }}</span><small>{% if !b.is_counted() %}Not counted in your plan{% else %}{% match it.when %}{% when When::Paid %}Paid {{ it.day.strftime("%b %-d") }}{% when When::Late %}Expected {{ it.day.strftime("%b %-d") }}{% when When::Due %}{% if crate::ui::same(it.day, today) %}Today{% else %}{{ it.day.strftime("%a, %b %-d") }}{% endif %}{% endmatch %}{% endif %}</small></span><b>{% if it.about %}~{% endif %}{{ now.money(it.minor) }}</b>{% endmacro %}
+{% macro bill(b) %}{% if let Some(i) = b.item %}<li class="bill{% if !b.is_counted() %} off{% endif %}" id="bill-{{ i.id }}-{{ b.it.day }}"><details name="bill"{% if b.is_open %} open{% endif %}><summary>{% call line(b) %}{% endcall %}</summary><div class="inside">{% call c::charges(b.bars) %}{% endcall %}{% call c::switches(i, shell.csrf, b.place(now.start)) %}{% endcall %}<div class="actions"><a class="btn" href="/recurring/{{ i.id }}">Edit</a></div></div></details></li>{% else %}<li>{% call line(b) %}{% endcall %}</li>{% endif %}{% endmacro %}
 {% block main %}
 {% if needs_someone %}<a class="note attention" href="/accounts">{{ crate::ui::icon("alert", 18, 2.2) }}<span>A bank connection needs you</span><b>See what to do</b></a>{% endif %}
 {% if let Some(added) = added %}
@@ -78,14 +80,14 @@
     <div class="pile-side">
       <section aria-labelledby="bills">
         <div class="pile-head"><h2 id="bills"><i class="bills"></i>Bills &amp; Recurring</h2><span class="pile-sum">{{ now.money(now.total_allocated()) }}</span></div>
-        {% let open = bills() %}{% let paid = paid_bills() %}
+        {% let open = open_bills() %}{% let paid = paid_bills() %}
         {% if is_now() && now.still_due() > 0 && !paid.is_empty() %}<p class="mut">{{ now.money(now.still_due()) }} still to go out</p>{% endif %}
         <ul class="bl">
           {% for a in open.iter() %}{% call bill(a) %}{% endcall %}{% endfor %}
-          {% if open.is_empty() %}<li class="mut">{% if now.allocated.is_empty() %}Bills, rent and other recurring payments show up here once Straightline finds them.{% else %}Everything is paid until {% if now.by_pay %}payday{% else %}the end of the month{% endif %}.{% endif %}</li>{% endif %}
+          {% if open.is_empty() %}<li class="mut">{% if bills.is_empty() %}Bills, rent and other recurring payments show up here once Straightline finds them.{% else %}Everything is paid until {% if now.by_pay %}payday{% else %}the end of the month{% endif %}.{% endif %}</li>{% endif %}
         </ul>
         {% if paid.len() == 1 %}<ul class="bl paid">{% for a in paid.iter() %}{% call bill(a) %}{% endcall %}{% endfor %}</ul>
-        {% else if !paid.is_empty() %}<details class="paid"><summary><span class="ic">{{ crate::ui::icon("check", 20, 1.8) }}</span><span class="col"><span>{{ crate::ui::counted(paid.len(), "payment") }} paid</span></span><b>{{ now.money(now.total_allocated() - now.still_due()) }}</b></summary><ul class="bl">{% for a in paid.iter() %}{% call bill(a) %}{% endcall %}{% endfor %}</ul></details>{% endif %}
+        {% else if !paid.is_empty() %}<details class="paid"{% if has_open_paid() %} open{% endif %}><summary><span class="ic">{{ crate::ui::icon("check", 20, 1.8) }}</span><span class="col"><span>{{ crate::ui::counted(paid.len(), "payment") }} paid</span></span><b>{{ now.money(now.total_allocated() - now.still_due()) }}</b></summary><ul class="bl">{% for a in paid.iter() %}{% call bill(a) %}{% endcall %}{% endfor %}</ul></details>{% endif %}
       </section>
       <section class="saving" aria-labelledby="savings">
         <div class="pile-head"><h2 id="savings"><i class="save"></i>Savings</h2><span class="pile-sum">{{ now.money(now.saving()) }}</span></div>

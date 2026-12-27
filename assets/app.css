@@ -635,6 +635,14 @@ h2 .save { background: var(--save); }
 .bl { margin: 0; padding: 0; list-style: none; }
 .bl li, .paid summary { display: flex; align-items: center; gap: 14px; padding: 11px 0; }
 .bl li + li, .bl.paid li, details.paid { border-top: 1px solid var(--hair); }
+.bl .bill { display: block; padding: 0; }
+.bill summary { display: flex; align-items: center; gap: 14px; padding: 11px 0; cursor: pointer; list-style: none; }
+.bill summary::-webkit-details-marker { display: none; }
+.bill summary:hover .col > span { text-decoration: underline; text-underline-offset: 4px; }
+.bill.off summary { opacity: .7; }
+.bill:has(details[open]) { margin-inline: -14px; padding-inline: 14px; border-color: transparent; border-radius: 4px; background: var(--panel); box-shadow: 0 0 0 1px var(--edge); }
+.bl .bill:has(details[open]) + li { border-color: transparent; }
+.inside { display: flex; flex-direction: column; gap: 8px; padding: 4px 0 16px; color: var(--fg); }
 .bl .col, .paid .col { flex: 1; overflow-wrap: anywhere; }
 .bl b, .paid b { font-weight: 600; white-space: nowrap; }
 .ic { flex: none; display: grid; color: var(--bills); }
