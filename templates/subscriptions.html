@@ -10,7 +10,7 @@
 <header class="page-head with-action"><div><h1>Subscriptions</h1></div><a class="btn" href="/subscriptions/new">{{ crate::ui::icon("plus", 18, 1.9) }}Add one</a></header>
 {% endif %}
 {% if sections.is_empty() && unsure.is_empty() && cancelled.is_empty() %}
-<section class="card padded nothing list"><h2>Nothing that repeats yet</h2>
+<section class="card padded nothing"><h2>Nothing that repeats yet</h2>
   <p>{% if has_accounts %}Subscriptions and bills show up here once they have charged you a few times.{% else %}Subscriptions and bills show up here once your transactions are in.{% endif %}</p>
   <div>{% if has_accounts %}<a class="btn" href="/import">Import older history</a>{% else %}<a class="btn pri mid" href="/connect">Connect your banks</a>{% endif %}</div></section>
 {% else %}

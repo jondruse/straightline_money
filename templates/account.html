@@ -34,7 +34,7 @@
 </div>
 {% else %}
 <header class="lead"><h1>Add an account</h1><p>A house, a car, cash, or an account at a bank that you don’t connect.</p></header>
-<form class="card padded list" method="post" action="/accounts/new"><input type="hidden" name="csrf" value="{{ shell.csrf }}">
+<form class="card padded slim-page" method="post" action="/accounts/new"><input type="hidden" name="csrf" value="{{ shell.csrf }}">
   {% call f::text("name", "Name", fields.name, "text", problems.name) %}{% endcall %}
   <div class="pair"><div class="field"><label for="kind">Type</label><select class="in" id="kind" name="kind">{% for k in Kind::ALL %}<option value="{{ k.name() }}"{% if fields.kind == k.name() %} selected{% endif %}>{{ k.label() }}</option>{% endfor %}</select></div>
   {% call f::text("balance", "What it’s worth or holds", fields.balance, "text", problems.balance) %}{% endcall %}</div>

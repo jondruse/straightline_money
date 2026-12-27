@@ -15,6 +15,6 @@
   <p class="card-foot help">Between known balances, Straightline works out the rest from transactions. Before the first thing it knows about an account, it counts it as unchanged.{% if left_out > 0 %} {{ crate::ui::counted(*left_out, "account") }} in another currency not included.{% endif %}</p>
 </section>
 {% else %}
-<section class="card padded nothing list"><h2>No balances yet</h2><p>Net worth is what you own minus what you owe. It shows up here once Straightline knows what an account holds.</p><div><a class="btn" href="/accounts">Go to accounts</a></div></section>
+<section class="card padded nothing"><h2>No balances yet</h2><p>Net worth is what you own minus what you owe. It shows up here once Straightline knows what an account holds.</p><div><a class="btn" href="/accounts">Go to accounts</a></div></section>
 {% endif %}
 {% endblock %}

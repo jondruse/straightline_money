@@ -6,7 +6,7 @@
 {% block main %}
 <header class="lead"><h1>Where should alerts go?</h1></header>
 <nav class="choices" aria-label="Kind">{% for (key, words) in self.kinds() %}<a class="btn{% if fields.kind == *key %} pri{% endif %}" href="/alerts/new?kind={{ key }}"{% if fields.kind == *key %} aria-current="true"{% endif %}>{{ words }}</a>{% endfor %}</nav>
-<form class="card padded list" method="post" action="/alerts/new"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><input type="hidden" name="kind" value="{{ fields.kind }}">
+<form class="card padded slim-page" method="post" action="/alerts/new"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><input type="hidden" name="kind" value="{{ fields.kind }}">
   {% if fields.kind == "ntfy" %}
   <p>ntfy sends notifications to your phone. Use ntfy.sh or your own server.</p>
   {% call f::text("url", "Topic address", fields.url, "url", problems.url) %}{% endcall %}

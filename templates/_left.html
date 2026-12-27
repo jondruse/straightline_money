@@ -22,17 +22,18 @@
     {% if l.payday.is_none() %}<p>No regular pay was found yet, so this looks to the end of the month.</p>{% endif %}
     {% if let Some(pay) = s.late_pay %}<p>{{ pay.name }} was expected on {{ pay.day.strftime("%B %-d") }}. It counts once it arrives.</p>{% endif %}
     {% if let Some(old) = s.old %}<p>The newest data is from {{ old.strftime("%B %-d") }}, so what happened since then is a guess.</p>{% endif %}
-    {% if l.owed > 0 %}<p>You owe {{ crate::ui::whole(l.money(l.owed)) }} on cards. {% if l.pays_card %}Only the payment above is taken out, not all of it.{% else if let Some(m) = l.later_card %}The next payment, {{ crate::ui::whole(l.money(m.minor.saturating_abs())) }} around {{ m.day.strftime("%B %-d") }}, comes later, so it isn’t taken out.{% else %}No regular card payment was found, so nothing is taken out for it.{% endif %}</p>{% endif %}
+    {% if !l.unknown_cards.is_empty() %}<p>{% for (id, name) in l.unknown_cards %}{% if !loop.first %}, {% endif %}<a href="/accounts/{{ id }}">{{ name }}</a>{% endfor %} {% if l.unknown_cards.len() == 1 %}isn’t counted yet, because it has no balance. Add what you owe on it.{% else %}aren’t counted yet, because they have no balance. Add what you owe on them.{% endif %}</p>{% endif %}
+    {% if l.owed > 0 || !l.unknown_cards.is_empty() %}<p>{% if l.owed > 0 %}You owe {{ crate::ui::whole(l.money(l.owed)) }} on cards. {% endif %}{% if l.pays_card %}Only the card payment above is taken out, not all you owe.{% else if let Some(m) = l.later_card %}Your next card payment, {{ crate::ui::whole(l.money(m.minor.saturating_abs())) }} around {{ m.day.strftime("%B %-d") }}, comes later, so it isn’t taken out.{% else %}No regular card payment was found, so nothing is taken out for it.{% endif %}</p>{% endif %}
     {% if !l.kept.is_empty() %}<p>{{ l.kept.join(" and ") }} isn’t counted, because it’s for a goal.</p>{% endif %}
     {% if let Some(b) = budget %}{% let flex = b.sums(Part::Flexible) %}<p>This is the cash you have. Your <a href="/budget">{{ b.month.strftime("%B") }} budget</a> is the plan you set, with {{ crate::ui::whole(b.money(flex.remaining().saturating_abs())) }} {% if flex.remaining() < 0 %}overspent{% else %}left{% endif %}. The lower one is the safer guide.</p>{% endif %}
   </div>
   {% endif %}
 </section>
 {% if !l.coming.is_empty() %}
-<section class="card list" aria-labelledby="coming">
+<section class="card" aria-labelledby="coming">
   <div class="card-head side-by-side"><h2 id="coming">Coming up</h2><a href="/calendar">Calendar</a></div>
-  {% for c in l.coming.iter().take(8) %}{% call upcoming(c) %}{% endcall %}{% endfor %}
-  {% if l.coming.len() > 8 %}<details class="rest"><summary>Show {{ l.coming.len() - 8 }} more</summary>{% for c in l.coming.iter().skip(8) %}{% call upcoming(c) %}{% endcall %}{% endfor %}</details>{% endif %}
+  {% for c in l.coming.iter().take(5) %}{% call upcoming(c) %}{% endcall %}{% endfor %}
+  {% if l.coming.len() > 5 %}<details class="rest"><summary>Show {{ l.coming.len() - 5 }} more</summary>{% for c in l.coming.iter().skip(5) %}{% call upcoming(c) %}{% endcall %}{% endfor %}</details>{% endif %}
   {% if l.has_card_bills() %}<p class="card-foot help">Bills on a card count when you pay the card, so they aren’t taken out twice.</p>{% endif %}
 </section>
 {% endif %}

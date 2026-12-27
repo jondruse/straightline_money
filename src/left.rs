@@ -98,6 +98,8 @@ pub struct Left {
     pub unknown: Vec<(i64, String)>,
     /// Checking accounts that hold the money for a goal.
     pub kept: Vec<String>,
+    /// Credit cards without a balance.
+    pub unknown_cards: Vec<(i64, String)>,
     /// What the credit cards are owed.
     pub owed: i64,
     /// Whether a card payment is part of the sum.
@@ -189,6 +191,12 @@ pub async fn load(
         coming,
         unknown,
         kept,
+        unknown_cards: listed
+            .iter()
+            .filter(owes)
+            .filter(|a| a.balance.is_none())
+            .map(|a| (a.id, a.name.clone()))
+            .collect(),
         owed: owed.fold(0, |sum: i64, b| sum.saturating_sub(b.minor.min(0))),
         pays_card,
         later_card: later_card.filter(|_| !pays_card),
@@ -332,6 +340,7 @@ fn coming(
     let last = end.max(today.saturating_add(LISTED_DAYS.days()));
     let later = |day: Date| {
         let words = match until {
+            Until::Payday if days_between(end, day) == 1 => "on payday",
             Until::Payday => "after payday",
             Until::Month => "next month",
         };

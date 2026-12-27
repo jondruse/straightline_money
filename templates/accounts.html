@@ -86,6 +86,7 @@
       </div>
       {% endfor %}
       {% if w.left_out > 0 %}<p class="ink-note">{{ crate::ui::counted(w.left_out, "account") }} in another currency not included.</p>{% endif %}
+      {% if w.unknown > 0 %}<p class="ink-note">{{ crate::ui::counted(w.unknown, "account") }} without a balance not counted yet.</p>{% endif %}
     </section>
     {% endif %}
     {% for c in connections %}

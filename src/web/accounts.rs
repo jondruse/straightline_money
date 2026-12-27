@@ -51,6 +51,8 @@ struct Worth {
     sides: Vec<Side>,
     /// Accounts in other currencies, which can't be added up with the rest.
     left_out: usize,
+    /// Accounts without a balance.
+    unknown: usize,
 }
 
 fn groups(all: Vec<Listed>) -> Vec<Group> {
@@ -128,7 +130,9 @@ fn net_worth(groups: &[Group]) -> Option<Worth> {
             slices,
         }
     });
+    let listed = groups.iter().flat_map(|g| &g.accounts);
     Some(Worth {
+        unknown: listed.filter(|a| a.tracked && a.balance.is_none()).count(),
         net: sum(&mut all().filter(|b| b.currency == currency).map(|b| b.minor)),
         left_out: all().filter(|b| b.currency != currency).count(),
         sides: sides.into_iter().filter(|s| s.total.minor > 0).collect(),

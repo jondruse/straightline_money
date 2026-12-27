@@ -6,7 +6,7 @@
 <header class="page-head with-action"><div><h1>{% if let Some((_, name, _)) = only %}{{ name }}{% else %}Spending{% endif %}</h1></div>
   {% if let Some((which, _, _)) = only %}<div class="actions"><a class="btn" href="/transactions?category={{ which }}&amp;month={{ key(month) }}">Transactions</a><a class="btn" href="/spending?month={{ key(month) }}">All spending</a></div>{% endif %}</header>
 {% if is_empty %}
-<section class="card padded nothing list"><h2>Nothing to show yet</h2><p>Your spending shows up here by month and category once your transactions are in.</p><div><a class="btn" href="/import">Import a file</a></div></section>
+<section class="card padded nothing"><h2>Nothing to show yet</h2><p>Your spending shows up here by month and category once your transactions are in.</p><div><a class="btn" href="/import">Import a file</a></div></section>
 {% else %}
 <section class="card padded" aria-labelledby="total">
   <div class="cost flat"><div><h2 id="total">{{ month.strftime("%B %Y") }}{% if is_this_month() %} so far{% endif %}</h2><p><b>{{ crate::ui::whole(spent) }}</b></p>{% if let Some(words) = change %}<span class="help">{{ words }}</span>{% endif %}</div>{% if let Some(usual) = usual %}<span class="help">Usually {{ crate::ui::whole(*usual) }} a month</span>{% endif %}</div>

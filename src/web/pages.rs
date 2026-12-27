@@ -72,6 +72,8 @@ struct Home {
     subscriptions: Option<recurring::Cost>,
     /// Net worth over time, if any balance is known.
     worth: Option<worth::Card>,
+    /// Accounts that net worth leaves out, because they have no balance.
+    uncounted: Vec<(i64, String)>,
     /// This month's spending next to last month's.
     spending: Option<spending::Card>,
     /// What is coming, and what is left to spend after it.
@@ -141,7 +143,10 @@ pub async fn home(
     let books = Books::load(&app.db, today()).await?;
     let budget = books.month(budget::first(today()));
     let next = budget::month_to_plan(today());
+    let accounts = accounts::list(&app.db).await?;
+    let uncounted = accounts.iter().filter(|a| a.balance.is_none());
     let mut response = render(Home {
+        uncounted: uncounted.map(|a| (a.id, a.name.clone())).collect(),
         worth: worth::card(&app, &asked, "/").await?,
         spending: spending::card(&app).await?,
         left,
@@ -152,7 +157,7 @@ pub async fn home(
         needs_someone: connections.iter().any(sync::Status::needs_someone),
         count: transactions::totals(&app.db, &everything).await?.0,
         recent,
-        accounts: accounts::list(&app.db).await?,
+        accounts,
         imported,
         shell: Shell::load(&app, &headers, csrf).await?,
         me,

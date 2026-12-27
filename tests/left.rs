@@ -113,6 +113,8 @@ async fn counts_what_leaves_checking_before_payday() {
     assert_eq!(news.unwrap().aside.as_deref(), Some("on Cash Back Card"));
     assert!(left.has_card_bills());
     assert_eq!(line(&left, "Card payments"), 0);
+    let pay = left.coming.iter().find(|c| c.name == "Paycheck");
+    assert!(pay.is_none());
     assert!(left.later_card.is_some() && left.owed == 128_460 + 15_562);
 }
 
@@ -254,7 +256,10 @@ async fn home_asks_for_a_balance_and_then_shows_what_is_left() {
     assert_eq!(wrong.status, StatusCode::UNPROCESSABLE_ENTITY);
     let saved = jon.submit("/", &path, &fields("1,000")).await;
     assert_eq!(saved.location(), "/");
+    account(db, "Visa", Kind::CreditCard).await;
     let home = jon.get("/").await.body;
+    assert!(home.contains("Visa</a> isn’t counted yet"));
+    assert!(home.contains("Not counted yet, because there’s no balance"));
     assert!(home.contains("Left to spend before payday"));
     assert!(home.contains("$960.00"));
 

@@ -13,19 +13,25 @@
 <header class="lead"><h1>You’re in, {{ me.name }}</h1><p>Bring in your money. Pick one to start, and add another later if you like.</p></header>
 {% include "_sources.html" %}
 {% else %}
-{% if let Some(l) = left %}{% include "_left.html" %}{% endif %}
-{% if let Some(w) = worth %}<section class="ink forecast">{% call chart::worth(w) %}{% endcall %}<a class="more" href="/net-worth">See by month</a></section>{% endif %}
-<section class="card list" aria-label="Accounts">
+{% if let Some(l) = left %}<div class="row-of-two">{% include "_left.html" %}</div>{% endif %}
+<div class="row-of-two">
+{% if let Some(w) = worth %}<section class="card quiet-worth light">{% call chart::worth(w) %}{% endcall %}
+  {% if !uncounted.is_empty() %}<p class="help">Not counted yet, because there’s no balance: {% for (id, name) in uncounted %}{% if !loop.first %}, {% endif %}<a href="/accounts/{{ id }}">{{ name }}</a>{% endfor %}</p>{% endif %}
+  <div><a href="/net-worth">See by month</a></div></section>{% endif %}
+<section class="card" aria-labelledby="accounts">
+  <div class="card-head side-by-side"><h2 id="accounts">Accounts</h2><a href="/accounts">See all</a></div>
   {% for account in accounts %}
-  <div class="row tall">
+  <div class="row">
     <span class="tile">{{ crate::ui::icon("bank", 20, 1.9) }}</span>
-    <span class="row-words"><a class="plain" href="/accounts/{{ account.id }}">{{ account.name }}</a><small>{% if let Some(bank) = account.institution %}{{ bank }}, {% endif %}{{ account.kind.label() }}, {{ crate::ui::counted(account.transactions, "transaction") }}</small></span>
-    {% if let Some(balance) = account.balance %}<strong>{{ balance }}</strong>{% else %}<a href="/accounts/{{ account.id }}">Add balance</a>{% endif %}
+    <span class="row-words"><a class="plain" href="/accounts/{{ account.id }}">{{ account.name }}</a><small>{{ account.kind.label() }}</small></span>
+    {% if let Some(balance) = account.balance %}<strong>{{ balance }}</strong>{% else %}<a class="add" href="/accounts/{{ account.id }}">Add balance</a>{% endif %}
   </div>
   {% endfor %}
 </section>
+</div>
+<div class="row-of-some">
 {% if let Some(s) = spending %}
-<section class="card padded list" aria-labelledby="spending">
+<section class="card padded" aria-labelledby="spending">
   <div class="cost flat"><div><h2 id="spending"><span data-chart-label>Spending in {{ s.month.strftime("%B") }}</span></h2><p><b data-chart-value>{{ crate::ui::whole(s.spent) }}</b></p>{% if let Some(words) = s.change %}<span class="help">{{ words }}</span>{% endif %}</div><a href="/spending">See all</a></div>
   {% if s.plot.other.is_some() %}<div class="keys"><span><i></i>{{ s.month.strftime("%B") }}</span><span><i class="then"></i>{{ s.before.strftime("%B") }}</span></div>{% endif %}
   <div class="chart light">
@@ -35,17 +41,14 @@
 </section>
 {% endif %}
 {% if let Some(b) = budget %}{% let flex = b.sums(Part::Flexible) %}
-<section class="card list" aria-labelledby="budget">
+<section class="card" aria-labelledby="budget">
   <div class="card-head side-by-side"><h2 id="budget">{{ b.month.strftime("%B") }} budget</h2><a href="/budget">See all</a></div>
   <div class="cost"><p><b>{{ crate::ui::whole(b.money(flex.remaining().saturating_abs())) }}</b> {% if flex.remaining() < 0 %}over{% else %}left for flexible spending{% endif %}</p><span class="help">{{ crate::ui::whole(b.money(flex.spent)) }} of {{ crate::ui::whole(b.money(flex.planned)) }} spent</span></div>
   <div class="bar"><progress{% if flex.remaining() < 0 %} class="over"{% endif %} max="{{ flex.planned.max(1) }}" value="{{ flex.spent.clamp(0, flex.planned.max(1)) }}" aria-label="Flexible spending">{{ b.money(flex.spent) }}</progress></div>
 </section>
 {% endif %}
-{% if let Some(month) = to_plan %}
-<section class="card list"><a class="row tall" href="/budget/plan?month={{ month.strftime("%Y-%m") }}"><span class="tile">{{ crate::ui::icon("budget", 20, 1.9) }}</span><span class="row-words"><span>Set a {{ month.strftime("%B") }} budget</span><small>One number for flexible spending</small></span>{{ crate::ui::icon("next", 18, 1.9) }}</a></section>
-{% endif %}
 {% if let Some(cost) = subscriptions %}
-<section class="card list" aria-labelledby="subscriptions">
+<section class="card" aria-labelledby="subscriptions">
   <div class="card-head side-by-side"><h2 id="subscriptions">Subscriptions</h2><a href="/subscriptions">Manage</a></div>
   <div class="cost"><p><b>{{ crate::ui::whole(cost.a_month) }}</b> a month</p><span class="help">{{ cost.count }} active, {{ crate::ui::whole(cost.a_year) }} a year</span></div>
   {% if let Some(up) = went_up %}
@@ -54,8 +57,12 @@
   {% endif %}
 </section>
 {% endif %}
+</div>
+{% if let Some(month) = to_plan %}
+<section class="card"><a class="row tall" href="/budget/plan?month={{ month.strftime("%Y-%m") }}"><span class="tile">{{ crate::ui::icon("budget", 20, 1.9) }}</span><span class="row-words"><span>Set a {{ month.strftime("%B") }} budget</span><small>One number for flexible spending</small></span>{{ crate::ui::icon("next", 18, 1.9) }}</a></section>
+{% endif %}
 {% if !recent.is_empty() %}
-<section class="card list" aria-labelledby="recent">
+<section class="card" aria-labelledby="recent">
   <div class="card-head side-by-side"><h2 id="recent">Recent transactions</h2><a href="/transactions">See all {{ crate::ui::count(count) }}</a></div>
   {% for t in recent %}
   <a class="row" href="/transactions/{{ t.id }}">
