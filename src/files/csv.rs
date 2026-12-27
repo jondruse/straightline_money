@@ -17,18 +17,20 @@ pub enum Use {
     Amount,
     MoneyOut,
     MoneyIn,
+    Category,
     /// Says "debit" or "credit" next to an amount without a sign.
     Direction,
     Nothing,
 }
 
 impl Use {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Date,
         Self::Payee,
         Self::Amount,
         Self::MoneyOut,
         Self::MoneyIn,
+        Self::Category,
         Self::Direction,
         Self::Nothing,
     ];
@@ -40,6 +42,7 @@ impl Use {
             Self::Amount => "amount",
             Self::MoneyOut => "out",
             Self::MoneyIn => "in",
+            Self::Category => "category",
             Self::Direction => "direction",
             Self::Nothing => "nothing",
         }
@@ -56,6 +59,7 @@ impl Use {
             Self::Amount => "Amount",
             Self::MoneyOut => "Money out",
             Self::MoneyIn => "Money in",
+            Self::Category => "Category",
             Self::Direction => "Debit or credit",
             Self::Nothing => "Don’t import",
         }
@@ -246,6 +250,9 @@ impl Table {
         if let Some(i) = payee {
             columns[i] = Use::Payee;
         }
+        if let Some(i) = pick(&["category"], &columns, &text) {
+            columns[i] = Use::Category;
+        }
         columns
     }
 
@@ -289,12 +296,13 @@ impl Table {
         let mut ids = Ids::default();
         for row in &self.rows {
             match read_row(row, choices) {
-                Ok((day, amount, description)) => reading.transactions.push(Incoming {
+                Ok((day, amount, description, category)) => reading.transactions.push(Incoming {
                     provider_id: ids.next(CSV.name, day, amount, &description),
                     day,
                     amount,
                     description,
                     pending: false,
+                    category,
                     raw: row.raw.clone(),
                 }),
                 Err(problem) => reading.unread.push((row.line, problem)),
@@ -314,6 +322,9 @@ impl Choices {
         if count(Use::Payee) != 1 {
             return Some("Choose one column for the payee.");
         }
+        if count(Use::Category) > 1 {
+            return Some("Choose one column for the category.");
+        }
         let (out, into) = (count(Use::MoneyOut), count(Use::MoneyIn));
         match count(Use::Amount) {
             1 if out + into > 0 => Some("Use either Amount, or Money out and Money in."),
@@ -328,7 +339,9 @@ impl Choices {
     }
 }
 
-fn read_row(row: &Row, choices: &Choices) -> Result<(Date, Money, String), &'static str> {
+type Fields = (Date, Money, String, Option<String>);
+
+fn read_row(row: &Row, choices: &Choices) -> Result<Fields, &'static str> {
     let cell = |u: Use| {
         let i = choices.columns.iter().position(|c| *c == u)?;
         row.cells
@@ -366,7 +379,8 @@ fn read_row(row: &Row, choices: &Choices) -> Result<(Date, Money, String), &'sta
         }
     };
     let description = tidy(cell(Use::Payee).unwrap_or_default());
-    Ok((day, Money::usd(minor), description))
+    let category = cell(Use::Category).map(str::to_owned);
+    Ok((day, Money::usd(minor), description, category))
 }
 
 enum Direction {
@@ -530,7 +544,7 @@ mod tests {
         use Use::*;
         assert_eq!(
             choices.columns,
-            [Nothing, Date, Nothing, Payee, Nothing, MoneyOut, MoneyIn]
+            [Nothing, Date, Nothing, Payee, Category, MoneyOut, MoneyIn]
         );
         assert_eq!(
             rows,

@@ -1,0 +1,44 @@
+{% extends "app.html" %}
+{% import "_entry.html" as e %}
+{% block title %}Transactions{% endblock %}
+{% block at_transactions %} class="on" aria-current="page"{% endblock %}
+{% block tab_activity %} aria-current="page"{% endblock %}
+{% block main %}
+<header class="page-head with-action"><div><h1>Transactions</h1></div>
+  <div class="actions"><a class="btn" href="/categories">{{ crate::ui::icon("other", 18, 1.9) }}Categories</a><a class="btn" href="/import">{{ crate::ui::icon("file", 18, 1.9) }}Import</a></div>
+</header>
+<form class="filters" method="get" action="/transactions" role="search" hx-get="/transactions" hx-trigger="change, submit, input delay:300ms from:#q" hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-push-url="true" hx-sync="this:replace">
+  <div class="search">{{ crate::ui::icon("search", 18, 2.0) }}<input class="in" id="q" name="q" type="search" value="{{ filter.q }}" placeholder="Payee or amount" aria-label="Search by payee or amount" autocomplete="off"></div>
+  <select class="sel tall" name="account" aria-label="Account"><option value="">All accounts</option>{% for a in accounts %}<option value="{{ a.id }}"{% if a.id.to_string() == filter.account %} selected{% endif %}>{{ a.name }}</option>{% endfor %}</select>
+  <select class="sel tall" name="category" aria-label="Category"><option value="">All categories</option>{% call e::options(categories, filter.category) %}{% endcall %}</select>
+  <select class="sel tall" name="month" aria-label="Month"><option value="">All dates</option>{% for (value, name) in months %}<option value="{{ value }}"{% if *value == filter.month %} selected{% endif %}>{{ name }}</option>{% endfor %}</select>
+  <noscript><button class="btn">Show</button></noscript>
+</form>
+<div class="two" id="results">
+  <div class="column">
+    {% if entries.is_empty() %}
+    <section class="card padded nothing">
+      {% if filter.is_empty() %}<h2>No transactions yet</h2><p>Import a file from your bank to see them here.</p><div><a class="btn pri" href="/import">Import a file</a></div>
+      {% else %}<h2>Nothing matches</h2><p>Try fewer words or a longer period.</p><div><a class="btn" href="/transactions">Show everything</a></div>{% endif %}
+    </section>
+    {% else %}
+    <section class="card entries" aria-label="Transactions" hx-headers='{"X-CSRF-Token": "{{ shell.csrf }}"}' hx-vals='{"back": "{{ back }}"}' hx-target="closest .entry" hx-swap="outerHTML">
+      {% for entry in entries %}
+      {% if let Some(heading) = entry.heading %}<h2 class="day">{{ heading }}</h2>{% endif %}
+      <div class="entry">{% call e::row(entry.transaction, categories, back) %}{% endcall %}</div>
+      {% endfor %}
+    </section>
+    {% if newer.is_some() || older.is_some() %}
+    <nav class="footer" aria-label="Pages">
+      {% if let Some(link) = newer %}<a class="btn" href="{{ link }}">Newer</a>{% else %}<span></span>{% endif %}
+      {% if let Some(link) = older %}<a class="btn" href="{{ link }}">Older</a>{% endif %}
+    </nav>
+    {% endif %}
+    {% endif %}
+  </div>
+  <aside class="column">
+    {% include "_summary.html" %}
+    <p class="aside-note">Moves between your own accounts, including card payments, don’t count as spending.</p>
+  </aside>
+</div>
+{% endblock %}

@@ -108,6 +108,7 @@ fn transaction(raw: &str, currency: Currency, ids: &mut Ids) -> Result<Incoming,
         amount,
         description,
         pending: false,
+        category: None,
         raw: raw.trim().to_owned(),
     })
 }

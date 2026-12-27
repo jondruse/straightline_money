@@ -44,6 +44,7 @@ fn incoming(id: &str, day: Date, cents: i64, description: &str, pending: bool) -
         amount: Money::usd(cents),
         description: description.into(),
         pending,
+        category: None,
         raw: format!("{id} {day} {cents} {description} {pending}"),
     }
 }

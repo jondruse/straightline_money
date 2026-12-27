@@ -9,6 +9,7 @@ use sqlx::SqlitePool;
 
 use crate::{
     accounts::{self, Kind, NewAccount},
+    categories,
     import::{self, Incoming, Source, Statement},
     money::{Currency, Money},
 };
@@ -67,6 +68,36 @@ const CASH_BACK: usize = 3;
 const TRAVEL: usize = 4;
 const LOAN: usize = 5;
 
+/// What the household has taught it so far. The books and the hardware store are still open.
+const RULES: [(&str, &str); 26] = [
+    ("Corner Market", "groceries"),
+    ("Green Basket", "groceries"),
+    ("Corner Coffee", "dining"),
+    ("Noodle House", "dining"),
+    ("Oak Street Bakery", "dining"),
+    ("Taqueria Luna", "dining"),
+    ("Fuel Stop", "gas"),
+    ("City Transit", "transportation"),
+    ("Harbor Pharmacy", "health"),
+    ("Homeroom Goods", "shopping"),
+    ("Skylark Air", "travel"),
+    ("Pine Lodge", "travel"),
+    ("Ironworks Gym", "subscriptions"),
+    ("StreamBox", "subscriptions"),
+    ("Tunewave", "subscriptions"),
+    ("PlayPort", "subscriptions"),
+    ("Cloud Locker", "subscriptions"),
+    ("News Daily", "subscriptions"),
+    ("Electric", "utilities"),
+    ("Internet", "utilities"),
+    ("City Water", "utilities"),
+    ("Home Loan Payment", "housing"),
+    ("Little Oaks Childcare", "kids"),
+    ("Prairie Mutual Insurance", "insurance"),
+    ("Paycheck", "income"),
+    ("Interest", "income"),
+];
+
 struct Entry {
     account: usize,
     day: Date,
@@ -85,6 +116,14 @@ pub async fn fill(db: &SqlitePool, today: Date) -> Result<usize> {
         !taken,
         "this database already has accounts, so the demo data was not added"
     );
+
+    let known = categories::all(&mut *tx).await?;
+    for (text, look) in RULES {
+        // Someone may have deleted a category before trying the demo.
+        if let Some(category) = known.iter().find(|c| c.look == look) {
+            categories::put_rule(&mut tx, text, category.id).await?;
+        }
+    }
 
     let entries = entries(today)?;
     let mut added = 0;
@@ -112,6 +151,7 @@ pub async fn fill(db: &SqlitePool, today: Date) -> Result<usize> {
                 amount: Money::usd(e.cents),
                 description: e.description.to_owned(),
                 pending: e.pending,
+                category: None,
                 raw: format!(
                     "{{\"id\":\"demo-{index}-{n}\",\"day\":\"{}\",\"cents\":{},\"description\":\"{}\"}}",
                     e.day, e.cents, e.description

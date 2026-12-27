@@ -5,6 +5,7 @@
     <a class="logo-link" href="/">{% include "_logo.html" %}</a>
     <nav class="nav" aria-label="Main">
       <a href="/"{% block at_home %}{% endblock %}>{{ crate::ui::icon("home", 18, 1.9) }}Home</a>
+      <a href="/transactions"{% block at_transactions %}{% endblock %}>{{ crate::ui::icon("transfer", 18, 1.9) }}Transactions</a>
     </nav>
     <div class="side-foot">
       <span class="help">Your server, {{ shell.host }}</span>
@@ -23,5 +24,10 @@
     </div>
     {% block main %}{% endblock %}
   </main>
+  <nav class="tabs" aria-label="Main">
+    <a href="/"{% block tab_home %}{% endblock %}>{{ crate::ui::icon("home", 22, 1.9) }}Home</a>
+    <a href="/transactions"{% block tab_activity %}{% endblock %}>{{ crate::ui::icon("transfer", 22, 1.9) }}Activity</a>
+    <a href="/categories"{% block tab_categories %}{% endblock %}>{{ crate::ui::icon("other", 22, 1.9) }}Categories</a>
+  </nav>
 </div>
 {% endblock %}

@@ -9,7 +9,7 @@ use anyhow::{Context, Result, ensure};
 use jiff::civil::Date;
 use sqlx::{SqliteConnection, SqlitePool};
 
-use crate::{accounts, money::Money, now};
+use crate::{accounts, categories, money::Money, now, transfers};
 
 /// How long a bank may take to post a pending transaction.
 const DAYS_TO_POST: i64 = 10;
@@ -41,6 +41,8 @@ pub struct Incoming {
     pub amount: Money,
     pub description: String,
     pub pending: bool,
+    /// What the source calls its category.
+    pub category: Option<String>,
     /// The untouched original. It must hold no secrets, because it is stored as it is.
     pub raw: String,
 }
@@ -84,6 +86,7 @@ pub async fn import_in(
     }
     let ids: HashSet<&str> = batch.iter().map(|n| n.provider_id.as_str()).collect();
     let mut summary = Summary::default();
+    let known = categories::all(&mut *db).await?;
     for new in batch {
         let mut existing = find_by_id(db, account_id, &new.provider_id).await?;
         if existing.is_none() {
@@ -107,7 +110,17 @@ pub async fn import_in(
             }
         };
         keep_record(db, account_id, id, new, source.name).await?;
+        let words = new.category.as_deref().unwrap_or_default();
+        if let Some(category) = categories::from_bank(&known, words) {
+            sqlx::query("UPDATE transactions SET file_category_id = ? WHERE id = ?")
+                .bind(category.id)
+                .bind(id)
+                .execute(&mut *db)
+                .await?;
+        }
     }
+    categories::sort(db, Some(account_id)).await?;
+    transfers::find(db).await?;
     if let Some((day, amount)) = *balance
         && (source.updates || !accounts::is_connected(db, account_id).await?)
     {

@@ -1,0 +1,26 @@
+{% extends "app.html" %}
+{% import "_entry.html" as e %}
+{% import "_problem.html" as p %}
+{% block title %}{{ t.description }}{% endblock %}
+{% block at_transactions %} class="on"{% endblock %}
+{% block tab_activity %} aria-current="page"{% endblock %}
+{% block main %}
+<form class="detail column" method="post" action="/transactions/{{ t.id }}">
+  <input type="hidden" name="csrf" value="{{ shell.csrf }}"><input type="hidden" name="back" value="{{ back }}">
+  <section class="card padded">
+    <div class="detail-head">
+      <span class="look large look-{{ t.look() }}">{{ crate::ui::icon(t.look(), 24, 2.0) }}</span>
+      <h1>{{ t.description }}</h1>
+      <span class="sum{% if t.came_in() %} plus{% endif %}">{{ t.amount_words() }}</span>
+    </div>
+    <p class="help">{{ t.day.strftime("%A, %B %-d, %Y") }}, {{ t.place() }}{% if t.pending %}, pending{% endif %}</p>
+    <div class="field"><label for="category">Category</label><select class="in" id="category" name="category">{% call e::options(categories, t.choice()) %}{% endcall %}</select>
+      <span class="help">Choose Transfer if you moved this between your own accounts. It then doesn’t count as spending.</span></div>
+    <label class="switch"><input class="sw" type="checkbox" role="switch" name="always" value="yes"{% if problem.is_some() %} checked{% endif %}>Use this category every time</label>
+    <div class="field if-always"><label for="text">For payees that contain</label><input class="in" id="text" name="text" type="text" value="{{ stem }}" maxlength="100" autocomplete="off"{% if problem.is_some() %} aria-invalid="true" aria-describedby="text-problem"{% endif %}>
+      {% if let Some(text) = problem %}{% call p::problem("text-problem", text) %}{% endcall %}{% endif %}
+      <span class="help">Transactions you sorted yourself stay as they are.</span></div>
+  </section>
+  <div class="footer"><a class="btn" href="{{ back }}">Back</a><button class="btn pri mid">Save</button></div>
+</form>
+{% endblock %}

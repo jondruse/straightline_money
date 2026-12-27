@@ -1,6 +1,7 @@
 {% extends "app.html" %}
 {% block title %}Home{% endblock %}
 {% block at_home %} class="on" aria-current="page"{% endblock %}
+{% block tab_home %} aria-current="page"{% endblock %}
 {% block main %}
 <header class="page-head with-action"><div><h1>Home</h1><span>{{ today }}</span></div>{% if !accounts.is_empty() %}<a class="btn" href="/import">{{ crate::ui::icon("file", 18, 1.9) }}Import a file</a>{% endif %}</header>
 {% if let Some(added) = imported.added %}
@@ -22,5 +23,18 @@
   </div>
   {% endfor %}
 </section>
+{% if !recent.is_empty() %}
+<section class="card list" aria-labelledby="recent">
+  <div class="card-head side-by-side"><h2 id="recent">Recent transactions</h2><a href="/transactions">See all {{ crate::ui::count(count) }}</a></div>
+  {% for t in recent %}
+  <a class="row" href="/transactions/{{ t.id }}">
+    <span class="look look-{{ t.look() }}">{{ crate::ui::icon(t.look(), 18, 2.0) }}</span>
+    <span class="row-words"><span>{{ t.description }}</span><small>{{ crate::ui::short_day(*t.day) }}, {{ t.account }}</small></span>
+    {% if t.is_transfer %}<span class="tag">Transfer</span>{% else if let Some(c) = t.category %}<span class="tag">{{ c.name }}</span>{% endif %}
+    <span class="sum{% if t.came_in() %} plus{% endif %}">{{ t.amount_words() }}</span>
+  </a>
+  {% endfor %}
+</section>
+{% endif %}
 {% endif %}
 {% endblock %}

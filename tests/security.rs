@@ -194,7 +194,14 @@ async fn pages_load_nothing_from_other_sites() {
     let css = jon.get("/assets/app.css").await;
     assert_eq!(css.status, StatusCode::OK);
     assert!(!css.body.contains("//fonts") && !css.body.contains("https:"));
-    for path in ["/", "/household", "/import", "/setup/household"] {
+    for path in [
+        "/",
+        "/household",
+        "/import",
+        "/transactions",
+        "/categories",
+        "/setup/household",
+    ] {
         let body = jon.get(path).await.body;
         assert!(!body.contains(r#"src="http"#) && !body.contains(r#"href="http"#));
         assert!(

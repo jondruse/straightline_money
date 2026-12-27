@@ -6,11 +6,13 @@
 
 mod address;
 mod assets;
+mod categories;
 mod household;
 mod import;
 mod pages;
 mod setup;
 mod sign_in;
+mod transactions;
 
 use std::sync::Arc;
 
@@ -52,6 +54,11 @@ pub struct App {
 
 impl App {
     pub async fn new(config: Config, db: SqlitePool, key: Key) -> anyhow::Result<Arc<Self>> {
+        // Sorts what came in before this version knew how.
+        let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+        crate::categories::sort(&mut tx, None).await?;
+        crate::transfers::find(&mut tx).await?;
+        tx.commit().await?;
         let setup_code = (!people::has_users(&db).await?).then(auth::random_code);
         Ok(Arc::new(Self {
             config,
@@ -82,6 +89,16 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/import", get(import::choose).post(import::upload))
         .route("/import/{id}", get(import::review).post(import::submit))
         .route("/import/{id}/cancel", post(import::cancel))
+        .route("/transactions", get(transactions::list))
+        .route(
+            "/transactions/{id}",
+            get(transactions::detail).post(transactions::choose),
+        )
+        .route("/categories", get(categories::page).post(categories::add))
+        .route("/categories/{id}/rename", post(categories::rename))
+        .route("/categories/{id}/delete", post(categories::delete))
+        .route("/rules", post(categories::add_rule))
+        .route("/rules/{id}/delete", post(categories::delete_rule))
         .route("/sign-out", post(sign_in::sign_out))
         .layer(middleware::from_fn_with_state(app.clone(), require_login));
 

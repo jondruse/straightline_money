@@ -1,0 +1,10 @@
+<section class="ink padded" id="summary"{% if summary.swap %} hx-swap-oob="true"{% endif %}>
+  {% for total in summary.totals %}
+  <div class="total"><span class="ink-label">Spent, {{ summary.period }}</span><b>{{ total.spent }}</b></div>
+  <div class="legend"><div><span>Came in</span><strong>{{ total.came_in }}</strong></div></div>
+  {% endfor %}
+  <div class="legend">
+    <div><span>Transactions</span><strong>{{ crate::ui::count(summary.count) }}</strong></div>
+    <div><span>Transfers, not counted</span><strong>{{ crate::ui::count(summary.transfers) }}</strong></div>
+  </div>
+</section>

@@ -1,0 +1,13 @@
+{% import "_entry.html" as e %}
+<div class="entry">
+{% call e::row(entry.transaction, categories, back) %}{% endcall %}
+{% if let Some(offer) = entry.offer %}
+<form class="offer" method="post" action="/rules" role="status">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
+  <input type="hidden" name="text" value="{{ offer.text }}"><input type="hidden" name="category" value="{{ offer.category }}">
+  <span>Use {{ offer.name }} for “{{ offer.text }}” every time? That changes {{ crate::ui::count(offer.others) }} more.</span>
+  <button class="btn">Always use {{ offer.name }}</button>
+</form>
+{% endif %}
+</div>
+{% include "_summary.html" %}

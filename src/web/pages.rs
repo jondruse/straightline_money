@@ -12,7 +12,9 @@ use super::{AppState, Csrf, Me, Result, Token, address::Address, render};
 use crate::{
     accounts::{self, Listed},
     auth::User,
-    household as people, ui,
+    household as people,
+    transactions::{self, Filter, Transaction},
+    ui,
 };
 
 /// What the sidebar around every signed-in page needs.
@@ -44,6 +46,8 @@ struct Home {
     today: String,
     accounts: Vec<Listed>,
     imported: Imported,
+    recent: Vec<Transaction>,
+    count: usize,
 }
 
 /// What an import just did, for a message at the top.
@@ -61,7 +65,12 @@ pub async fn home(
     headers: HeaderMap,
     Query(imported): Query<Imported>,
 ) -> Result {
+    let everything = Filter::default();
+    let mut recent = transactions::list(&app.db, &everything).await?;
+    recent.truncate(5);
     render(Home {
+        count: transactions::totals(&app.db, &everything).await?.0,
+        recent,
         accounts: accounts::list(&app.db).await?,
         imported,
         shell: Shell::load(&app, &headers, csrf).await?,

@@ -1,0 +1,10 @@
+{% macro options(categories, choice) %}{% for c in categories %}<option value="{{ c.id }}"{% if crate::ui::same(choice, c.id.to_string()) %} selected{% endif %}>{{ c.name }}</option>{% endfor %}<option value="transfer"{% if crate::ui::same(choice, "transfer") %} selected{% endif %}>Transfer</option><option value="none"{% if crate::ui::same(choice, "none") %} selected{% endif %}>No category</option>{% endmacro %}
+
+{% macro row(t, categories, back) %}
+<div class="row">
+  <span class="look look-{{ t.look() }}">{{ crate::ui::icon(t.look(), 18, 2.0) }}</span>
+  <a class="row-words" href="/transactions/{{ t.id }}?back={{ back|urlencode_strict }}"><span>{{ t.description }}</span><small>{{ t.place() }}{% if t.pending %}, pending{% endif %}</small></a>
+  <select class="sel chip{% if t.needs_category() %} todo-chip{% endif %}" id="category-{{ t.id }}" name="category" aria-label="Category of {{ t.description }}" hx-post="/transactions/{{ t.id }}">{% call options(categories, t.choice()) %}{% endcall %}</select>
+  <span class="sum{% if t.came_in() %} plus{% endif %}{% if !t.counts %} aside{% endif %}">{{ t.amount_words() }}</span>
+</div>
+{% endmacro %}
