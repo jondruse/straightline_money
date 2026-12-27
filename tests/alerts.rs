@@ -301,21 +301,16 @@ async fn bills_budgets_and_changes_are_told() {
     let mut conn = db.acquire().await.unwrap();
     straightline::recurring::refresh(&mut conn).await.unwrap();
     drop(conn);
-    let month = today().strftime("%Y-%m-01").to_string();
-    sqlx::query("INSERT INTO budget_flexible (month, amount, currency) VALUES (?, 10000, 'USD')")
-        .bind(month)
-        .execute(db)
-        .await
-        .unwrap();
+    spend(db, checking, 3, -10_000, "A CLIENT").await;
     alerts::check(db, today(), Tell::Everyone).await.unwrap();
     let all = titles(db).await;
     let day = due.strftime("%B %-d");
     assert_eq!(all, [format!("City Water Utility is due on {day}")]);
     spend(db, checking, 0, 12_500, "TOY STORE").await;
     alerts::check(db, today(), Tell::Everyone).await.unwrap();
-    assert_eq!(titles(db).await[1..], ["Flexible spending is over budget"]);
+    assert_eq!(titles(db).await[1..], ["You’ve gone over your spending"]);
     let body = &alerts::recent(db, 1).await.unwrap()[0].body;
-    assert!(body.starts_with("$125 spent of $100 for "), "{body}");
+    assert!(body.starts_with("$125 spent of $"), "{body}");
 
     // A trial's end is a change, unless nobody wants to hear about those.
     let ends = today().saturating_add(2.days()).to_string();

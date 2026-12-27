@@ -1,4 +1,4 @@
-//! Subscriptions and bills: which charges belong to them, what they cost, and what changed.
+//! Recurring payments, such as bills and subscriptions: which charges belong to them, what they cost, and what changed.
 //!
 //! `refresh` runs after every import. It finds new ones and assigns charges, and never changes
 //! what a person decided. Everything else is worked out from the charges when it's shown.
@@ -1039,9 +1039,9 @@ pub struct Cost {
     pub left_out: usize,
 }
 
-/// Adds up the active ones of a kind.
-pub fn cost(items: &[Item], kind: Kind) -> Option<Cost> {
-    let active = || items.iter().filter(|i| i.is_active() && i.kind == kind);
+/// Adds up the active ones.
+pub fn cost(items: &[Item]) -> Option<Cost> {
+    let active = || items.iter().filter(|i| i.is_active());
     let currency = active().next()?.currency;
     let mut cost = Cost {
         count: 0,

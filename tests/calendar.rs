@@ -95,8 +95,8 @@ async fn shows_the_calendar_and_the_week_ahead() {
     assert!(page.body.contains("Everyday Checking at its lowest"));
     assert!(page.body.contains("data-points="));
     let home = jon.get("/").await.body;
-    assert!(home.contains("Coming up") && home.contains("Internet"));
-    assert!(home.contains("Left to spend before payday"));
+    assert!(home.contains("Allocated") && home.contains("still to go out"));
+    assert!(home.contains("until payday</h2>"));
     let next = today.first_of_month().saturating_add(1.month());
     let page = jon
         .get(&format!("/calendar?month={}", next.strftime("%Y-%m")))

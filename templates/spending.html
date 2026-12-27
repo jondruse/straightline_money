@@ -6,7 +6,7 @@
 <header class="page-head with-action"><div><h1>{% if let Some((_, name, _)) = only %}{{ name }}{% else %}Spending{% endif %}</h1></div>
   {% if let Some((which, _, _)) = only %}<div class="actions"><a class="btn" href="/transactions?category={{ which }}&amp;month={{ key(month) }}">Transactions</a><a class="btn" href="/spending?month={{ key(month) }}">All spending</a></div>{% endif %}</header>
 {% if is_empty %}
-<section class="card padded nothing"><h2>Nothing to show yet</h2><p>Your spending shows up here by month and category once your transactions are in.</p><div><a class="btn" href="/import">Import a file</a></div></section>
+<section class="card padded nothing"><h2>Nothing to show yet</h2><p>Your spending shows up here by month and category, without recurring payments, once your transactions are in.</p><div><a class="btn" href="/import">Import a file</a></div></section>
 {% else %}
 <section class="card padded" aria-labelledby="total">
   <div class="cost flat"><div><h2 id="total">{{ month.strftime("%B %Y") }}{% if is_this_month() %} so far{% endif %}</h2><p><b>{{ crate::ui::whole(spent) }}</b></p>{% if let Some(words) = change %}<span class="help">{{ words }}</span>{% endif %}</div>{% if let Some(usual) = usual %}<span class="help">Usually {{ crate::ui::whole(*usual) }} a month</span>{% endif %}</div>
@@ -19,8 +19,8 @@
     <div class="chart-months">{% for m in months %}<span{% if m.start == month %} class="on"{% endif %}>{{ m.start.strftime("%b") }}</span>{% endfor %}</div>
   </div>
   <details><summary>See the numbers</summary>
-    <div class="scroll"><table class="plan"><thead><tr><th scope="col">Month</th>{% if only.is_none() %}<th scope="col">Came in</th>{% endif %}<th scope="col">Spent</th>{% if only.is_none() %}<th scope="col">Left</th>{% endif %}</tr></thead>
-      <tbody>{% for m in months.iter().rev() %}<tr><th scope="row"><a href="{{ link(m.start) }}">{{ m.start.strftime("%b %Y") }}</a></th>{% if only.is_none() %}<td>{{ m.came_in }}</td>{% endif %}<td>{{ m.spent }}</td>{% if only.is_none() %}<td>{{ m.left() }}</td>{% endif %}</tr>{% endfor %}</tbody></table></div>
+    <div class="scroll"><table class="plan"><thead><tr><th scope="col">Month</th>{% if only.is_none() %}<th scope="col">Came in</th><th scope="col">Recurring</th>{% endif %}<th scope="col">Spent</th>{% if only.is_none() %}<th scope="col">Left</th>{% endif %}</tr></thead>
+      <tbody>{% for m in months.iter().rev() %}<tr><th scope="row"><a href="{{ link(m.start) }}">{{ m.start.strftime("%b %Y") }}</a></th>{% if only.is_none() %}<td>{{ m.came_in }}</td><td>{{ m.recurring }}</td>{% endif %}<td>{{ m.spent }}</td>{% if only.is_none() %}<td>{{ m.left() }}</td>{% endif %}</tr>{% endfor %}</tbody></table></div>
   </details>
 </section>
 {% if only.is_none() %}
@@ -39,10 +39,11 @@
   <aside class="column">
     <section class="ink padded">
       {% let left = self.left() %}
-      <div class="total"><span class="ink-label">{% if left.minor < 0 %}Spent more than came in{% else if is_this_month() %}Left over so far{% else %}Left over{% endif %}</span><b>{{ crate::ui::whole(left.size()) }}</b></div>
+      <div class="total"><span class="ink-label">{% if left.minor < 0 %}More went out than came in{% else if is_this_month() %}Left over so far{% else %}Left over{% endif %}</span><b>{{ crate::ui::whole(left.size()) }}</b></div>
       <div class="figure"><span>Came in</span><strong>{{ came_in }}</strong></div>
-      <div class="figure"><span>Spent</span><strong>{{ spent }}</strong></div>
-      <p class="ink-note">Moves between your own accounts and card payments don’t count.</p>
+      <div class="figure"><a href="/recurring">Recurring</a><strong>{{ recurring }}</strong></div>
+      <div class="figure"><span>Spending</span><strong>{{ spent }}</strong></div>
+      <p class="ink-note">Spending is everything except recurring payments. Moves between your own accounts and card payments don’t count.</p>
     </section>
   </aside>
 </div>

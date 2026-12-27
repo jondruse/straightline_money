@@ -16,8 +16,9 @@ use super::{
     render,
 };
 use crate::{
-    accounts, budget,
+    accounts,
     money::{Currency, Money},
+    months,
     worth::{self, Account, GROUPS},
 };
 
@@ -138,7 +139,7 @@ pub async fn page(
         .filter(|place| mine().any(|a| worth::group(a.kind) == *place))
         .collect();
     let mut months: Vec<Month> = Vec::new();
-    let mut month = worth::since(&all, currency).map(budget::first);
+    let mut month = worth::since(&all, currency).map(months::first);
     while let Some(start) = month.filter(|m| *m <= today) {
         let day = start.last_of_month().min(today);
         let groups = worth::by_group(&all, currency, day);

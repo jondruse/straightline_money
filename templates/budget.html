@@ -1,79 +1,41 @@
 {% extends "app.html" %}
+{% import "_allocated.html" as al %}
 {% block title %}Budget{% endblock %}
 {% block at_budget %} class="on" aria-current="page"{% endblock %}
 {% block tab_budget %} aria-current="page"{% endblock %}
-{% macro line(name, sums) %}<tr><th scope="row">{{ name }}</th><td>{{ budget.money(sums.planned) }}</td><td>{{ budget.money(sums.spent) }}</td><td{% if sums.remaining() < 0 %} class="over"{% endif %}>{{ left(sums) }}</td></tr>{% endmacro %}
 {% block main %}
-<header class="page-head with-action"><div><h1>{{ budget.month.strftime("%B %Y") }}</h1><span>Budget</span></div>
-  <div class="actions">{% if let Some(m) = previous %}<a class="btn" href="/budget?month={{ key(*m) }}">{{ m.strftime("%B") }}</a>{% endif %}{% if let Some(m) = next %}<a class="btn" href="/budget?month={{ key(*m) }}">{{ m.strftime("%B") }}</a>{% endif %}{% if can_plan() && budget.number.is_some() %}<a class="btn" href="/budget/plan?month={{ key(budget.month) }}">Change</a>{% endif %}</div></header>
+<header class="page-head with-action"><div><h1>Budget</h1><span>{{ now.start.strftime("%B %-d") }} to {{ now.end.strftime("%B %-d, %Y") }}</span></div>
+  <div class="actions">{% if let Some(day) = before %}<a class="btn" href="/budget?from={{ day }}">Earlier</a>{% endif %}{% if let Some(day) = after %}<a class="btn" href="/budget?from={{ day }}">Later</a>{% endif %}</div></header>
 <div class="two number-first">
   <div class="column">
-    <section class="card" aria-labelledby="summary">
-      <div class="card-head"><h2 id="summary">The whole month</h2></div>
-      <table class="plan"><thead><tr><td></td><th scope="col">Planned</th><th scope="col">Spent</th><th scope="col">Left</th></tr></thead>
-        <tbody>{% for part in Part::ALL %}{% if budget.number.is_some() || !is_flexible(part) %}{% let sums = budget.sums(*part) %}{% call line(part.label(), sums) %}{% endcall %}{% endif %}{% endfor %}</tbody>
-        {% if budget.number.is_some() %}{% let sums = budget.total() %}<tfoot>{% call line("Total", sums) %}{% endcall %}</tfoot>{% endif %}</table>
+    <section class="card clip" aria-labelledby="allocated">
+      <div class="group-head"><h2 id="allocated">Allocated</h2><span>{{ now.money(now.total_allocated()) }}</span></div>
+      {% for a in now.allocated %}{% if !a.is_paid() %}{% call al::row(a, today) %}{% endcall %}{% endif %}{% endfor %}
+      {% for a in now.allocated %}{% if a.is_paid() %}{% call al::row(a, today) %}{% endcall %}{% endif %}{% endfor %}
+      {% if now.allocated.is_empty() %}<p class="card-foot help">Bills, rent and other recurring payments show up here once Straightline finds them.</p>{% endif %}
+      <div class="card-foot"><a href="/recurring">Manage recurring payments</a></div>
     </section>
-    <section class="card clip" aria-labelledby="fixed">
-      <div class="group-head"><h2 id="fixed">Fixed</h2><a href="/subscriptions">Manage</a></div>
-      {% for l in budget.fixed %}
-      {% if let Some(id) = l.item %}<a class="row" href="/subscriptions/{{ id }}">{% else %}<div class="row">{% endif %}
-        <span class="look look-{{ l.look }}">{{ crate::ui::icon(l.look, 18, 2.0) }}</span>
-        <span class="row-words"><span>{{ l.name }}</span><small>{% if let Some(day) = l.due %}{% if l.sums.spent > 0 %}{{ budget.money(l.sums.spent) }} paid, next{% else %}Due{% endif %} on {{ day.strftime("%b\u{a0}%-d") }}{% else if l.item.is_none() %}Not one of your bills{% else %}Paid{% endif %}</small></span>
-        <span class="sum">{% if l.item.is_some() && l.due.is_some() %}{{ budget.money(l.sums.planned) }}{% else %}{{ budget.money(l.sums.spent) }}{% endif %}</span>
-      {% if l.item.is_some() %}</a>{% else %}</div>{% endif %}
+    <section class="card clip" aria-labelledby="spending">
+      <div class="group-head"><h2 id="spending">Spending</h2><span>{{ now.money(now.total_spent()) }}</span></div>
+      {% for (category, minor) in now.spent %}
+      <a class="row slim" href="/transactions?category={% if let Some(c) = category %}{{ c.id }}{% else %}none{% endif %}">{% if let Some(c) = category %}<span class="look look-{{ c.look }}">{{ crate::ui::icon(c.look, 18, 2.0) }}</span><span class="row-words"><span>{{ c.name }}</span></span>{% else %}<span class="look look-none">{{ crate::ui::icon("none", 18, 2.0) }}</span><span class="row-words"><span>No category</span></span>{% endif %}<span class="sum">{{ now.money(*minor) }}</span></a>
       {% endfor %}
-      {% if budget.fixed.is_empty() %}<p class="card-foot help">Bills and subscriptions show up here once Straightline finds them.</p>{% endif %}
-    </section>
-    {% if !budget.occasional.is_empty() %}
-    <section class="card clip" aria-labelledby="occasional">
-      <div class="group-head"><h2 id="occasional">Occasional</h2><small>Unspent money carries over</small></div>
-      {% for l in budget.occasional %}{% let sums = l.sums() %}
-      <a class="row" href="/transactions?category={{ l.category.id }}&amp;month={{ key(budget.month) }}">
-        <span class="look look-{{ l.category.look }}">{{ crate::ui::icon(l.category.look, 18, 2.0) }}</span>
-        <span class="row-words"><span>{{ l.category.name }}</span><small>{% if l.monthly == 0 %}Nothing set aside{% else %}{{ budget.money(l.monthly) }} a month{% endif %}{% if l.carried > 0 %}, {{ budget.money(l.carried) }} carried over{% else if l.carried < 0 %}, {{ budget.money(-l.carried) }} short from before{% endif %}{% if l.spent != 0 %}, {{ budget.money(l.spent) }} spent{% endif %}</small></span>
-        <span class="sum{% if sums.remaining() < 0 %} over{% endif %}">{{ left(sums) }}{% if sums.remaining() >= 0 %} left{% endif %}</span>
-      </a>
-      {% endfor %}
-    </section>
-    {% endif %}
-    <section class="card clip" aria-labelledby="flexible">
-      <div class="group-head"><h2 id="flexible">Flexible</h2><span>{{ budget.money(budget.sums(Part::Flexible).spent) }} spent</span></div>
-      {% for l in budget.flexible %}
-      <a class="row" href="/transactions?category={% if let Some(c) = l.category %}{{ c.id }}{% else %}none{% endif %}&amp;month={{ key(budget.month) }}">
-        {% if let Some(c) = l.category %}<span class="look look-{{ c.look }}">{{ crate::ui::icon(c.look, 18, 2.0) }}</span><span class="row-words"><span>{{ c.name }}</span></span>{% else %}<span class="look look-none">{{ crate::ui::icon("none", 18, 2.0) }}</span><span class="row-words"><span>No category</span></span>{% endif %}
-        <span class="sum">{{ budget.money(l.spent) }}</span>
-      </a>
-      {% endfor %}
-      {% if budget.flexible.is_empty() %}<p class="card-foot help">Nothing{% if budget.month <= today %} spent{% endif %} yet.</p>{% endif %}
+      {% if now.spent.is_empty() %}<p class="card-foot help">Nothing spent{% if is_now() %} yet{% endif %}.</p>{% endif %}
     </section>
   </div>
   <aside class="column">
-    {% if let Some(number) = budget.number %}{% let flex = budget.sums(Part::Flexible) %}
     <section class="ink padded">
-      <div class="total"><span class="ink-label">{% if flex.remaining() < 0 %}Over your flexible budget by{% else if is_over() %}Left over in {{ budget.month.strftime("%B") }}{% else %}Left to spend in {{ budget.month.strftime("%B") }}{% endif %}</span><b>{{ crate::ui::whole(budget.money(flex.remaining().saturating_abs())) }}</b></div>
-      <progress class="on-ink{% if flex.remaining() < 0 %} over{% endif %}" max="{{ number.max(&1) }}" value="{{ flex.spent.clamp(0, *number.max(&1)) }}" aria-label="Flexible spending">{{ budget.money(flex.spent) }}</progress>
-      <div class="figure"><span>{{ budget.money(flex.spent) }} spent</span><strong>of {{ budget.money(*number) }}</strong></div>
-      {% if let Some(days) = budget.days_left(*today) %}<p class="ink-note">{{ crate::ui::counted(days, "day") }} left{% if let Some(minor) = budget.a_day(*today) %}, about {{ crate::ui::whole(budget.money(*minor)) }} a day{% endif %}</p>{% endif %}
+      <div class="total"><span class="ink-label">{% if now.left() < 0 %}Over your spending{% else if is_now() %}Left to spend{% else %}Left over{% endif %}</span><b>{{ crate::ui::whole(now.money(now.left().saturating_abs())) }}</b></div>
+      <div class="figure"><span>Income</span><strong>{{ now.money(now.came_in()) }}</strong></div>
+      <div class="figure"><span>Allocated{% if now.is_about() %}, estimate{% endif %}</span><strong>{{ now.money(-now.total_allocated()) }}</strong></div>
+      <div class="figure"><span>Spent</span><strong>{{ now.money(-now.total_spent()) }}</strong></div>
+      {% if is_now() %}<p class="ink-note">{{ crate::ui::counted(now.days_left(today), "day") }} left{% if let Some(a_day) = now.a_day(today) %}, about {{ crate::ui::whole(*a_day) }} a day{% endif %}.</p>{% endif %}
     </section>
-    {% else if can_plan() %}
-    <section class="ink padded">
-      <div class="total"><span class="ink-label">Set a {{ budget.month.strftime("%B") }} budget</span></div>
-      <p>Your bills are already here. Add one number for everything you decide as you go, such as groceries, dining and shopping.</p>
-      <a class="btn" href="/budget/plan?month={{ key(budget.month) }}">Set it{{ crate::ui::icon("arrow", 18, 2.2) }}</a>
+    <section class="card padded explain"><h2>How it works</h2>
+      <p>Your income goes into two piles, and they start over {% if now.by_pay %}every payday{% else %}every month until Straightline finds your paydays{% endif %}.</p>
+      <p><b>Allocated</b> is what already has a place to go before the next one: bills, rent, subscriptions and other recurring payments, plus planned savings.</p>
+      <p><b>Spending</b> is the rest. Every other purchase comes out of it, on any account or card. Paying off a card doesn’t count, because its purchases already did.</p>
     </section>
-    {% else %}
-    <section class="card padded"><p>There was no budget in {{ budget.month.strftime("%B") }}, so this only shows what you spent.</p></section>
-    {% endif %}
-    <details class="card explain"{% if budget.number.is_none() %} open{% endif %}><summary>How budgets work</summary>
-      <p>Instead of a limit for every category, you watch one number.</p>
-      <dl>
-        <dt>Fixed</dt><dd>Your bills and subscriptions. Straightline finds these and fills them in.</dd>
-        <dt>Occasional</dt><dd>Trips, gifts and the like. You set a bit aside each month, and what you don’t spend carries over.</dd>
-        <dt>Flexible</dt><dd>Everything else, such as groceries, dining and shopping. You pick one amount for the month, and this page shows what’s left of it.</dd>
-      </dl>
-      <p>The same amount applies each month until you change it. Moves between your own accounts and card payments don’t count as spending.</p>
-    </details>
   </aside>
 </div>
 {% endblock %}

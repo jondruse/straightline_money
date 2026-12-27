@@ -19,12 +19,11 @@ use super::{
 };
 use crate::{
     accounts::{self, Kind},
-    budget,
     cycles::days_between,
     feed as feeds,
     forecast::{self, Account, Move, Reason},
     money::Money,
-    recurring, ui,
+    months, recurring, ui,
 };
 
 const PAGE: &str = "/calendar";
@@ -120,7 +119,7 @@ impl Page {
     }
 
     fn is_this_month(&self) -> bool {
-        self.month == budget::first(self.today)
+        self.month == months::first(self.today)
     }
 
     /// What the list shows. In this month, only what is still to come.
@@ -238,13 +237,13 @@ pub async fn page(
     Query(asked): Query<Asked>,
 ) -> Result {
     let today = today();
-    let this = budget::first(today);
+    let this = months::first(today);
     let items = recurring::load(&app.db).await?;
     let last = this.saturating_add(MONTHS_AHEAD.months());
     let oldest = recurring::oldest(&app.db)
         .await?
-        .map_or(this, budget::first);
-    let month = budget::read_month(&asked.month).unwrap_or(this);
+        .map_or(this, months::first);
+    let month = months::read(&asked.month).unwrap_or(this);
     let month = month.clamp(oldest.min(this), last);
     let month_end = month.last_of_month();
 
@@ -273,8 +272,8 @@ pub async fn page(
         }
     }
     for account in &forecasts {
-        let expected = account.moves.iter().filter(|m| m.reason == Reason::Income);
-        let all = account.received.iter().chain(expected);
+        let all = account.past.iter().chain(&account.moves);
+        let all = all.filter(|m| m.reason == Reason::Income);
         for m in all.filter(|m| (month..=month_end).contains(&m.day)) {
             let about = if m.about { "~" } else { "" };
             entries.push(Entry {

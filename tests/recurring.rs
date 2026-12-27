@@ -137,9 +137,12 @@ async fn finds_what_the_design_shows_in_the_demo() {
         .map(|i| i.name.as_str())
         .collect();
     assert_eq!(unsure, ["Corner Coffee"]);
-    let cost = recurring::cost(&items, Kind::Subscription).unwrap();
-    assert_eq!(cost.a_month, Money::usd(12_229));
-    assert_eq!(cost.a_year, Money::usd(146_752));
+    let cost = recurring::cost(&items).unwrap();
+    let active: Vec<&Item> = items.iter().filter(|i| i.is_active()).collect();
+    let year = active.iter().map(|i| i.a_year().minor).sum();
+    assert_eq!((cost.count, cost.a_year), (active.len(), Money::usd(year)));
+    let some = active.iter().filter(|i| i.is_subscription());
+    assert_eq!(some.map(|i| i.a_year().minor).sum::<i64>(), 146_752);
     // The only news is the price of StreamBox.
     let news: Vec<Flag> = items.iter().flat_map(flags).collect();
     let up = Flag::WentUp {
@@ -309,7 +312,7 @@ async fn charges_after_cancelling_are_flagged() {
     recurring::cancel(db, id, ago(30)).await.unwrap();
     let items = all(db).await;
     assert_eq!(flags(&items[0]), []);
-    assert!(recurring::cost(&items, Kind::Subscription).is_none());
+    assert!(recurring::cost(&items).is_none());
     charge(db, card, &[gym(9)]).await;
     let flag = Flag::StillCharged {
         day: ago(9),
@@ -364,9 +367,7 @@ async fn what_people_decide_stays() {
 }
 
 async fn add(jon: &mut Browser, fields: &[(&str, &str)]) -> String {
-    let page = jon
-        .submit("/subscriptions/new", "/subscriptions", fields)
-        .await;
+    let page = jon.submit("/recurring/new", "/recurring", fields).await;
     page.location().to_owned()
 }
 
@@ -395,7 +396,7 @@ async fn people_can_add_a_trial_and_its_charges_find_it() {
     let today = straightline_today();
     assert_eq!(item.next(today), Some(trial));
     assert_eq!(item.flags(today), [Flag::TrialEnds { day: trial }]);
-    let page = jon.get("/subscriptions").await;
+    let page = jon.get("/recurring").await;
     assert!(page.body.contains("Your free trial of Paint Pals ends"));
     let page = jon.get(&path).await;
     assert!(page.body.contains("https://paint.example/cancel"));
@@ -429,9 +430,7 @@ async fn mistakes_in_the_form_are_explained() {
         let mut fields = vec![("name", "Paint Pals"), ("every", "month"), ("amount", "5")];
         fields.retain(|f| f.0 != field);
         fields.push((field, value));
-        let page = jon
-            .submit("/subscriptions/new", "/subscriptions", &fields)
-            .await;
+        let page = jon.submit("/recurring/new", "/recurring", &fields).await;
         assert_eq!(page.status, StatusCode::UNPROCESSABLE_ENTITY, "{value}");
         assert!(page.body.contains(words), "{value}");
     }
@@ -444,16 +443,18 @@ async fn the_page_can_confirm_dismiss_combine_and_cancel() {
     let db = &server.app.db;
     let mut jon = server.ready().await;
     demo::fill(db, straightline_today()).await.unwrap();
-    let page = jon.get("/subscriptions").await;
-    assert!(page.body.contains("You have 6 subscriptions"));
-    assert!(page.body.contains("$122 <small>a month"));
+    let page = jon.get("/recurring").await;
+    assert!(page.body.contains("recurring payments</h1>"));
+    let cost = recurring::cost(&all(db).await).unwrap().a_month;
+    let words = format!("{} <small>a month", straightline::ui::whole(cost));
+    assert!(page.body.contains(&words));
     assert!(page.body.contains("Corner Coffee, about $"));
     assert!(jon.get("/").await.body.contains("StreamBox went up"));
 
-    jon.submit("/subscriptions", "/subscriptions/confirm", &[])
+    jon.submit("/recurring", "/recurring/confirm", &[])
         .await
         .location();
-    assert!(!jon.get("/subscriptions").await.body.contains("Track these"));
+    assert!(!jon.get("/recurring").await.body.contains("Track these"));
     let stream = one(db, "StreamBox").await;
     let (id, day) = (stream.id.to_string(), stream.charges[2].day.to_string());
     let fields = [
@@ -462,13 +463,13 @@ async fn the_page_can_confirm_dismiss_combine_and_cancel() {
         ("day", &day),
         ("back", "home"),
     ];
-    let page = jon.submit("/", "/subscriptions/seen", &fields).await;
+    let page = jon.submit("/", "/recurring/seen", &fields).await;
     assert_eq!(page.location(), "/");
     assert!(!jon.get("/").await.body.contains("StreamBox went up"));
 
     let coffee = one(db, "Corner Coffee").await.id;
-    let path = format!("/subscriptions/{coffee}/track");
-    jon.submit("/subscriptions", &path, &[]).await.location();
+    let path = format!("/recurring/{coffee}/track");
+    jon.submit("/recurring", &path, &[]).await.location();
     assert_eq!(one(db, "Corner Coffee").await.state, State::Dismissed);
 
     let (cloud, play) = (
@@ -476,16 +477,16 @@ async fn the_page_can_confirm_dismiss_combine_and_cancel() {
         one(db, "PlayPort").await.id,
     );
     let into = play.to_string();
-    let page = format!("/subscriptions/{cloud}");
+    let page = format!("/recurring/{cloud}");
     let path = format!("{page}/merge");
     let merged = jon.submit(&page, &path, &[("into", &into)]).await;
-    assert_eq!(merged.location(), format!("/subscriptions/{into}"));
+    assert_eq!(merged.location(), format!("/recurring/{into}"));
     assert_eq!(jon.get(&page).await.status, StatusCode::NOT_FOUND);
 
-    let page = format!("/subscriptions/{into}");
+    let page = format!("/recurring/{into}");
     let path = format!("{page}/cancel");
     jon.submit(&page, &path, &[]).await.location();
-    let page = jon.get("/subscriptions").await;
+    let page = jon.get("/recurring").await;
     assert!(page.body.contains("Cancelled"));
     // Both are found again after nothing: the import must not bring back the combined one.
     charge(db, 1, &[(0, 100, "GUM")]).await;
@@ -508,7 +509,7 @@ async fn a_category_goes_to_its_charges() {
     let id = one(db, "Sock Club").await.id;
     let known = categories::all(db).await.unwrap();
     let shopping = known.iter().find(|c| c.look == "shopping").unwrap().id;
-    let path = format!("/subscriptions/{id}");
+    let path = format!("/recurring/{id}");
     let category = shopping.to_string();
     let fields = [
         ("name", "Socks"),

@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use common::{Browser, Server};
 use jiff::{ToSpan, civil::Date};
 use sqlx::SqlitePool;
-use straightline::{accounts, budget, demo, money::Currency, spending::Spending, worth};
+use straightline::{accounts, demo, money::Currency, months, spending::Spending, worth};
 
 fn today() -> Date {
     jiff::ZonedDateTime::now().date()
@@ -200,10 +200,11 @@ async fn spending_adds_up_by_month_and_category() {
     demo::fill(db, today()).await.unwrap();
 
     let spending = Spending::load(db).await.unwrap();
-    let start = budget::first(today()).saturating_sub(1.month());
+    let start = months::first(today()).saturating_sub(1.month());
     let end = start.last_of_month();
     let total = spending.spent(start, end, None);
-    assert!(total > 100_000, "{total}");
+    assert!(spending.recurring(start, end) > 100_000);
+    assert!(total > 50_000, "{total}");
     let parts = spending.by_category(start, end);
     assert_eq!(parts.iter().map(|p| p.1).sum::<i64>(), total);
     for (id, minor) in &parts {
@@ -221,7 +222,10 @@ async fn spending_adds_up_by_month_and_category() {
     .fetch_one(db)
     .await
     .unwrap();
-    assert_eq!(spending.came_in(start, end) - total, all - moved);
+    assert_eq!(
+        spending.came_in(start, end) - spending.recurring(start, end) - total,
+        all - moved
+    );
 
     let month = start.strftime("%Y-%m");
     let page = jon.get(&format!("/spending?month={month}")).await;

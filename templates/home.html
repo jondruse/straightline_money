@@ -1,5 +1,6 @@
 {% extends "app.html" %}
 {% import "_chart.html" as chart %}
+{% import "_allocated.html" as al %}
 {% block title %}Home{% endblock %}
 {% block at_home %} class="on" aria-current="page"{% endblock %}
 {% block tab_home %} aria-current="page"{% endblock %}
@@ -13,7 +14,7 @@
 <header class="lead"><h1>You’re in, {{ me.name }}</h1><p>Bring in your money. Pick one to start, and add another later if you like.</p></header>
 {% include "_sources.html" %}
 {% else %}
-{% if let Some(l) = left %}<div class="row-of-two">{% include "_left.html" %}</div>{% endif %}
+<div class="row-of-two">{% include "_piles.html" %}</div>
 <div class="row-of-two">
 {% if let Some(w) = worth %}<section class="card quiet-worth light">{% call chart::worth(w) %}{% endcall %}
   {% if !uncounted.is_empty() %}<p class="help">Not counted yet, because there’s no balance: {% for (id, name) in uncounted %}{% if !loop.first %}, {% endif %}<a href="/accounts/{{ id }}">{{ name }}</a>{% endfor %}</p>{% endif %}
@@ -40,27 +41,17 @@
   </div>
 </section>
 {% endif %}
-{% if let Some(b) = budget %}{% let flex = b.sums(Part::Flexible) %}
-<section class="card" aria-labelledby="budget">
-  <div class="card-head side-by-side"><h2 id="budget">{{ b.month.strftime("%B") }} budget</h2><a href="/budget">See all</a></div>
-  <div class="cost"><p><b>{{ crate::ui::whole(b.money(flex.remaining().saturating_abs())) }}</b> {% if flex.remaining() < 0 %}over{% else %}left for flexible spending{% endif %}</p><span class="help">{{ crate::ui::whole(b.money(flex.spent)) }} of {{ crate::ui::whole(b.money(flex.planned)) }} spent</span></div>
-  <div class="bar"><progress{% if flex.remaining() < 0 %} class="over"{% endif %} max="{{ flex.planned.max(1) }}" value="{{ flex.spent.clamp(0, flex.planned.max(1)) }}" aria-label="Flexible spending">{{ b.money(flex.spent) }}</progress></div>
-</section>
-{% endif %}
-{% if let Some(cost) = subscriptions %}
-<section class="card" aria-labelledby="subscriptions">
-  <div class="card-head side-by-side"><h2 id="subscriptions">Subscriptions</h2><a href="/subscriptions">Manage</a></div>
+{% if let Some(cost) = recurring %}
+<section class="card" aria-labelledby="recurring">
+  <div class="card-head side-by-side"><h2 id="recurring">Recurring</h2><a href="/recurring">Manage</a></div>
   <div class="cost"><p><b>{{ crate::ui::whole(cost.a_month) }}</b> a month</p><span class="help">{{ cost.count }} active, {{ crate::ui::whole(cost.a_year) }} a year</span></div>
   {% if let Some(up) = went_up %}
   <div class="went-up"><div>{{ crate::ui::icon("up", 18, 2.2) }}<span><b>{{ up.name }} went up</b>{{ up.from }} to {{ up.to }}, on {{ up.day.strftime("%B %-d") }}</span></div>
-    <div class="actions"><form method="post" action="/subscriptions/seen"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><input type="hidden" name="id" value="{{ up.id }}"><input type="hidden" name="flag" value="went_up"><input type="hidden" name="day" value="{{ up.day }}"><input type="hidden" name="back" value="home"><button class="btn">Keep it</button></form><a class="btn" href="/subscriptions/{{ up.id }}#cancel">How to cancel</a></div></div>
+    <div class="actions"><form method="post" action="/recurring/seen"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><input type="hidden" name="id" value="{{ up.id }}"><input type="hidden" name="flag" value="went_up"><input type="hidden" name="day" value="{{ up.day }}"><input type="hidden" name="back" value="home"><button class="btn">Keep it</button></form><a class="btn" href="/recurring/{{ up.id }}#cancel">How to cancel</a></div></div>
   {% endif %}
 </section>
 {% endif %}
 </div>
-{% if let Some(month) = to_plan %}
-<section class="card"><a class="row tall" href="/budget/plan?month={{ month.strftime("%Y-%m") }}"><span class="tile">{{ crate::ui::icon("budget", 20, 1.9) }}</span><span class="row-words"><span>Set a {{ month.strftime("%B") }} budget</span><small>One number for flexible spending</small></span>{{ crate::ui::icon("next", 18, 1.9) }}</a></section>
-{% endif %}
 {% if !recent.is_empty() %}
 <section class="card" aria-labelledby="recent">
   <div class="card-head side-by-side"><h2 id="recent">Recent transactions</h2><a href="/transactions">See all {{ crate::ui::count(count) }}</a></div>

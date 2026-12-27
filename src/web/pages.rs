@@ -9,17 +9,13 @@ use axum::{
 use jiff::civil::Date;
 use serde::Deserialize;
 
-use super::{
-    AppState, Csrf, Me, Result, Token, UNTIL_COOKIE, address::Address, cookie, is_https, render,
-    set_cookie, spending, worth,
-};
+use super::{AppState, Csrf, Me, Result, Token, address::Address, render, spending, worth};
 use crate::{
     accounts::{self, Listed},
     auth::User,
-    budget::{self, Books, Budget, Part},
     household as people,
-    left::{self, Left, Until},
     money::Money,
+    piles::{Allocated, Period, Piles, When},
     recurring,
     recurring::Flag,
     sync,
@@ -33,7 +29,7 @@ pub struct Shell {
     pub people: Vec<User>,
     pub names: String,
     pub host: String,
-    /// How many subscriptions and bills need a look.
+    /// How many recurring payments need a look.
     pub attention: usize,
 }
 
@@ -69,21 +65,29 @@ struct Home {
     imported: Imported,
     recent: Vec<Transaction>,
     count: usize,
-    subscriptions: Option<recurring::Cost>,
+    recurring: Option<recurring::Cost>,
     /// Net worth over time, if any balance is known.
     worth: Option<worth::Card>,
     /// Accounts that net worth leaves out, because they have no balance.
     uncounted: Vec<(i64, String)>,
     /// This month's spending next to last month's.
     spending: Option<spending::Card>,
-    /// What is coming, and what is left to spend after it.
-    left: Option<Left>,
-    /// Flexible spending this month, if there is a budget.
-    budget: Option<Budget>,
-    /// The month to set a first budget for, if there is none.
-    to_plan: Option<Date>,
+    /// The two piles since the last payday.
+    now: Period,
+    /// The newest day with data, if that's not today.
+    old: Option<Date>,
+    /// What checking has after the allocated pile, if that's less than what is left to spend.
+    short_cash: Option<Money>,
     /// The latest price increase that nobody has dealt with.
     went_up: Option<Increase>,
+}
+
+impl Home {
+    /// What is allocated and hasn't gone out yet.
+    fn open(&self) -> Vec<&Allocated> {
+        let all = self.now.allocated.iter();
+        all.filter(|a| !a.is_paid()).collect()
+    }
 }
 
 struct Increase {
@@ -102,13 +106,6 @@ pub struct Imported {
     skipped: usize,
 }
 
-/// How far ahead to look, if someone just chose it.
-#[derive(Deserialize, Default)]
-#[serde(default)]
-pub struct Ahead {
-    until: String,
-}
-
 pub async fn home(
     State(app): AppState,
     Extension(me): Me,
@@ -116,11 +113,7 @@ pub async fn home(
     headers: HeaderMap,
     Query(imported): Query<Imported>,
     Query(asked): Query<worth::Asked>,
-    Query(ahead): Query<Ahead>,
 ) -> Result {
-    let chosen = Until::from_name(&ahead.until);
-    let known = cookie(&headers, UNTIL_COOKIE).and_then(|name| Until::from_name(&name));
-    let until = chosen.or(known).unwrap_or_default();
     let everything = Filter::default();
     let mut recent = transactions::list(&app.db, &everything).await?;
     recent.truncate(5);
@@ -139,39 +132,35 @@ pub async fn home(
             _ => None,
         })
     });
-    let left = left::load(&app.db, &items, today(), until).await?;
-    let books = Books::load(&app.db, today()).await?;
-    let budget = books.month(budget::first(today()));
-    let next = budget::month_to_plan(today());
+    let piles = Piles::load(&app.db, today()).await?;
+    let now = piles.now();
+    let cash = piles
+        .held()
+        .map(|held| held.saturating_sub(now.still_due()));
+    let short_cash = cash.filter(|cash| *cash < now.left());
     let accounts = accounts::list(&app.db).await?;
     let uncounted = accounts.iter().filter(|a| a.balance.is_none());
-    let mut response = render(Home {
+    render(Home {
         uncounted: uncounted.map(|a| (a.id, a.name.clone())).collect(),
         worth: worth::card(&app, &asked, "/").await?,
         spending: spending::card(&app).await?,
-        left,
-        to_plan: books.number(next).is_none().then_some(next),
-        budget: Some(budget).filter(|b| b.number.is_some()),
         went_up: increases.max_by_key(|i| i.day),
-        subscriptions: recurring::cost(&items, recurring::Kind::Subscription),
+        recurring: recurring::cost(&items),
         needs_someone: connections.iter().any(sync::Status::needs_someone),
         count: transactions::totals(&app.db, &everything).await?.0,
         recent,
         accounts,
         imported,
         shell: Shell::load(&app, &headers, csrf).await?,
+        old: piles.old(),
+        short_cash: short_cash.map(|minor| now.money(minor)),
+        now,
         me,
         day: today(),
         today: jiff::ZonedDateTime::now()
             .strftime("%A, %B %-d")
             .to_string(),
-    })?;
-    if let Some(until) = chosen {
-        const YEAR: i64 = 365 * 24 * 60 * 60;
-        let https = is_https(&headers);
-        set_cookie(&mut response, UNTIL_COOKIE, until.name(), Some(YEAR), https);
-    }
-    Ok(response)
+    })
 }
 
 #[derive(Template)]

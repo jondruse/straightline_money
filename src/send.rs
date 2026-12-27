@@ -619,7 +619,7 @@ mod tests {
             kind: "bill".into(),
             title: format!("Bill {id}"),
             body: "$5.00.".into(),
-            path: format!("/subscriptions/{id}"),
+            path: format!("/recurring/{id}"),
             created_at: 0,
         };
         let all: Vec<Alert> = (1..=20).map(alert).collect();
@@ -628,7 +628,7 @@ mod tests {
             (one.title.as_str(), one.text.as_str()),
             ("Bill 1", "$5.00.")
         );
-        assert_eq!(one.link.unwrap(), "https://money.example/subscriptions/1");
+        assert_eq!(one.link.unwrap(), "https://money.example/recurring/1");
         let many = Letter::new(&all, None);
         assert_eq!(many.title, "20 alerts from Straightline");
         assert!(many.text.contains("Bill 15") && !many.text.contains("Bill 16"));

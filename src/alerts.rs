@@ -1,5 +1,6 @@
-//! What is worth telling people: spending over budget, large charges, upcoming bills and
-//! changes in subscriptions. `check` finds them, and `send` takes them where people want them.
+//! What is worth telling people: going over what is there to spend, large charges, and recurring
+//! payments that are due or changed. `check` finds them, and `send` takes them where people
+//! want them.
 
 use anyhow::Result;
 use jiff::{ToSpan, civil::Date};
@@ -7,9 +8,9 @@ use sqlx::{FromRow, SqlitePool};
 
 use crate::{
     accounts,
-    budget::{self, Books, Part},
     money::Money,
     now,
+    piles::{Period, Piles},
     recurring::{self, Flag, Item, Kind},
     transactions::FLOW,
     ui,
@@ -107,10 +108,7 @@ pub async fn check(db: &SqlitePool, today: Date, tell: Tell) -> Result<usize> {
     let settings = settings(db).await?;
     let mut found = Vec::new();
     if settings.over_budget {
-        over_budget(
-            &Books::load(db, today).await?.month(budget::first(today)),
-            &mut found,
-        );
+        over_budget(&Piles::load(db, today).await?.now(), today, &mut found);
     }
     if settings.large {
         large(db, today, settings.large_from, &mut found).await?;
@@ -165,42 +163,33 @@ fn on(day: Date) -> String {
     day.strftime("%B %-d").to_string()
 }
 
-fn over_budget(budget: &budget::Budget, found: &mut Vec<Found>) {
-    let month = budget.month.strftime("%Y-%m");
-    let mut add = |key: String, what: &str, sums: budget::Sums| {
-        if sums.planned <= 0 || sums.remaining() >= 0 {
-            return;
-        }
-        let words = |minor: i64| ui::whole(budget.money(minor));
-        found.push(Found {
-            // A new amount is a new promise, so going over that one is news again.
-            key: format!("over:{month}:{key}:{}", sums.planned),
-            kind: "over_budget",
-            title: format!("{what} is over budget"),
-            body: format!(
-                "{} spent of {} for {}.",
-                words(sums.spent),
-                words(sums.planned),
-                budget.month.strftime("%B")
-            ),
-            path: format!("/budget?month={month}"),
-        });
-    };
-    add(
-        "flexible".into(),
-        "Flexible spending",
-        budget.sums(Part::Flexible),
-    );
-    for line in &budget.occasional {
-        add(
-            line.category.id.to_string(),
-            &line.category.name,
-            line.sums(),
-        );
+fn over_budget(now: &Period, today: Date, found: &mut Vec<Found>) {
+    if now.came_in() <= 0 || now.total_spent() <= 0 || now.left() >= 0 {
+        return;
     }
+    let words = |minor: i64| ui::whole(now.money(minor));
+    found.push(Found {
+        // Once in each period.
+        key: format!("spent:{}", now.start),
+        kind: "over_budget",
+        title: "You’ve gone over your spending".into(),
+        body: format!(
+            "{} spent of {} since {}, with {} until {}.",
+            words(now.total_spent()),
+            words(now.to_spend().max(0)),
+            on(now.start),
+            ui::counted(now.days_left(today), "day"),
+            if now.by_pay {
+                "payday"
+            } else {
+                "the month ends"
+            },
+        ),
+        path: "/budget".into(),
+    });
 }
 
-/// Large charges, except from bills and subscriptions that are already known.
+/// Large charges, except from recurring payments that are already known.
 async fn large(db: &SqlitePool, today: Date, from: i64, found: &mut Vec<Found>) -> Result<()> {
     let currency = accounts::main_currency(db).await?;
     let mut query = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
@@ -248,7 +237,7 @@ fn bills(item: &Item, today: Date, days: i64, found: &mut Vec<Found>) {
             kind: "bill",
             title: format!("{} is due on {}", item.name, on(day)),
             body: format!("{about}{}{from}.", item.amount()),
-            path: format!("/subscriptions/{}", item.id),
+            path: format!("/recurring/{}", item.id),
         });
     }
 }
@@ -291,7 +280,7 @@ fn changes(item: &Item, today: Date, found: &mut Vec<Found>) {
             kind: "change",
             title,
             body,
-            path: format!("/subscriptions/{}", item.id),
+            path: format!("/recurring/{}", item.id),
         });
     }
 }

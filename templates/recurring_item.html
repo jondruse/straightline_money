@@ -1,12 +1,12 @@
 {% extends "app.html" %}
 {% import "_field.html" as f %}
 {% import "_problem.html" as p %}
-{% block title %}{% if let Some(i) = item %}{{ i.name }}{% else %}Add a subscription{% endif %}{% endblock %}
-{% block at_subscriptions %} class="on"{% endblock %}
-{% block tab_subscriptions %} aria-current="page"{% endblock %}
+{% block title %}{% if let Some(i) = item %}{{ i.name }}{% else %}Add a recurring payment{% endif %}{% endblock %}
+{% block at_recurring %} class="on"{% endblock %}
+{% block tab_recurring %} aria-current="page"{% endblock %}
 {% macro option(value, label, chosen) %}<option value="{{ value }}"{% if crate::ui::same(value, chosen) %} selected{% endif %}>{{ label }}</option>{% endmacro %}
 {% block main %}
-{% if item.is_none() %}<header class="lead"><h1>Add a subscription or bill</h1><p>For free trials, or anything that hasn’t charged you yet.</p></header>{% endif %}
+{% if item.is_none() %}<header class="lead"><h1>Add a recurring payment</h1><p>For rent, bills, free trials, or anything that hasn’t charged you yet.</p></header>{% endif %}
 <div class="two">
   <div class="column">
     {% if let Some(i) = item %}
@@ -22,7 +22,7 @@
       </dl>
     </section>
     {% endif %}
-    <form class="card padded" method="post" action="/subscriptions{% if let Some(i) = item %}/{{ i.id }}{% endif %}">
+    <form class="card padded" method="post" action="/recurring{% if let Some(i) = item %}/{{ i.id }}{% endif %}">
       <input type="hidden" name="csrf" value="{{ shell.csrf }}">
       {% if item.is_some() %}<h2>Details</h2>{% endif %}
       {% call f::text("name", "Name", fields.name, "text", problems.name) %}{% endcall %}
@@ -36,7 +36,7 @@
       {% endif %}
       {% if item.is_none() %}<div class="field"><label for="payee">Name on your statement</label><input class="in" id="payee" name="payee" type="text" value="{{ fields.payee }}" maxlength="100" autocomplete="off"><span class="help">Charges with this in their name are added by themselves. Leave it empty to use the name above.</span></div>{% endif %}
       <div class="pair">
-        <div class="field"><label for="kind">Type</label><select class="in" id="kind" name="kind">{% call option("subscription", "Subscription", fields.kind) %}{% endcall %}{% call option("bill", "Bill", fields.kind) %}{% endcall %}</select></div>
+        <div class="field"><label for="kind">Remind me before it’s due</label><select class="in" id="kind" name="kind">{% call option("bill", "Yes", fields.kind) %}{% endcall %}{% call option("subscription", "No", fields.kind) %}{% endcall %}</select></div>
         <div class="field"><label for="service">What it’s for</label><select class="in" id="service" name="service">{% if item.is_none() %}<option value="">Guess from the name</option>{% endif %}{% for (value, label) in services %}{% call option(value, label, fields.service) %}{% endcall %}{% endfor %}{% call option("other", "Something else", fields.service) %}{% endcall %}</select></div>
       </div>
       <div class="pair">
@@ -49,7 +49,7 @@
       </div>
       <div class="field"><label for="notes">Notes</label><textarea class="in" id="notes" name="notes" rows="3" maxlength="2000">{{ fields.notes }}</textarea></div>
       {% if let Some(words) = problems.notes %}{% call p::problem("notes-problem", words) %}{% endcall %}{% endif %}
-      <div class="footer"><a class="btn" href="/subscriptions">Back</a><button class="btn pri mid">Save</button></div>
+      <div class="footer"><a class="btn" href="/recurring">Back</a><button class="btn pri mid">Save</button></div>
     </form>
   </div>
   {% if let Some(i) = item %}
@@ -61,7 +61,7 @@
       {% for (day, price) in i.prices() %}<div class="row"><span class="row-words"><span>{{ price }}</span><small>{% if loop.last %}First seen{% else %}Since{% endif %} {{ day.strftime("%B %-d, %Y") }}</small></span></div>{% endfor %}
       <details class="category"><summary class="row"><span class="row-words"><span>{{ crate::ui::counted(i.charges.len(), "charge") }}</span></span><span class="help">Show</span></summary>
       {% endif %}
-      {% for c in i.charges.iter().rev().take(24) %}<a class="row" href="/transactions/{{ c.id }}?back=/subscriptions/{{ i.id }}"><span class="row-words"><span>{{ c.day.strftime("%B %-d, %Y") }}</span></span><span class="sum">{{ i.money(c.cents) }}</span></a>{% endfor %}
+      {% for c in i.charges.iter().rev().take(24) %}<a class="row" href="/transactions/{{ c.id }}?back=/recurring/{{ i.id }}"><span class="row-words"><span>{{ c.day.strftime("%B %-d, %Y") }}</span></span><span class="sum">{{ i.money(c.cents) }}</span></a>{% endfor %}
       {% if !i.varies() %}</details>{% endif %}
     </section>
     {% endif %}
@@ -71,23 +71,23 @@
       {% if let Some(link) = i.cancel_url %}<p>Cancel it on their page, then mark it here.</p><div><a class="btn" href="{{ link }}" target="_blank" rel="noopener noreferrer">Open their page{{ crate::ui::icon("external", 16, 1.9) }}</a></div>
       {% else %}<p>Straightline can’t cancel it for you. Sign in to your account with {{ i.name }} and look for billing or membership. Once you find the page, save its address under “Where to cancel it”.</p>{% endif %}
       <p class="help">After you mark it, Straightline tells you if it charges you again.</p>
-      <form method="post" action="/subscriptions/{{ i.id }}/cancel"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn">I cancelled it</button></form>
+      <form method="post" action="/recurring/{{ i.id }}/cancel"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn">I cancelled it</button></form>
       {% else if i.cancelled_on.is_some() %}
       <h2 id="how">If it still charges you</h2>
       <p>Check that you have a confirmation, then ask {{ i.name }} for a refund. If that doesn’t work, your bank or card company can dispute the charge.</p>
       {% if let Some(link) = i.cancel_url %}<div><a class="btn" href="{{ link }}" target="_blank" rel="noopener noreferrer">Open their page{{ crate::ui::icon("external", 16, 1.9) }}</a></div>{% endif %}
-      <form method="post" action="/subscriptions/{{ i.id }}/track"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn" name="tracked" value="yes">I still have it</button></form>
+      <form method="post" action="/recurring/{{ i.id }}/track"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn" name="tracked" value="yes">I still have it</button></form>
       {% else %}
       <h2 id="how">Not tracked</h2><p>It counts toward nothing.</p>
-      <form method="post" action="/subscriptions/{{ i.id }}/track"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn" name="tracked" value="yes">Track it</button></form>
+      <form method="post" action="/recurring/{{ i.id }}/track"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn" name="tracked" value="yes">Track it</button></form>
       {% endif %}
     </section>
     {% if !others.is_empty() %}
     <section class="card padded"><h2>Same as another one?</h2>
-      <form class="stack" method="post" action="/subscriptions/{{ i.id }}/merge"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><select class="in" name="into" aria-label="The same as">{% for (id, name) in others %}<option value="{{ id }}">{{ name }}</option>{% endfor %}</select><button class="btn">Combine them</button></form>
+      <form class="stack" method="post" action="/recurring/{{ i.id }}/merge"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><select class="in" name="into" aria-label="The same as">{% for (id, name) in others %}<option value="{{ id }}">{{ name }}</option>{% endfor %}</select><button class="btn">Combine them</button></form>
       <p class="help">Use this when a payee changed its name. This can’t be undone.</p></section>
     {% endif %}
-    {% if i.by_hand %}<form method="post" action="/subscriptions/{{ i.id }}/delete"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn danger">Delete {{ i.name }}</button></form>{% endif %}
+    {% if i.by_hand %}<form method="post" action="/recurring/{{ i.id }}/delete"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn danger">Delete {{ i.name }}</button></form>{% endif %}
   </aside>
   {% endif %}
 </div>

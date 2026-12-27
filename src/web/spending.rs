@@ -16,8 +16,8 @@ use super::{
     render,
 };
 use crate::{
-    budget,
     money::Money,
+    months,
     spending::{Only, Spending, month_before},
     ui,
 };
@@ -39,14 +39,13 @@ struct Month {
     start: Date,
     spent: Money,
     came_in: Money,
+    recurring: Money,
 }
 
 impl Month {
     fn left(&self) -> Money {
-        Money::new(
-            self.came_in.minor.saturating_sub(self.spent.minor),
-            self.spent.currency,
-        )
+        let after = self.came_in.minor.saturating_sub(self.recurring.minor);
+        Money::new(after.saturating_sub(self.spent.minor), self.spent.currency)
     }
 }
 
@@ -72,6 +71,7 @@ struct Page {
     only: Option<(String, String, String)>,
     spent: Money,
     came_in: Money,
+    recurring: Money,
     change: Option<String>,
     /// What a full month usually takes.
     usual: Option<Money>,
@@ -83,10 +83,8 @@ struct Page {
 
 impl Page {
     fn left(&self) -> Money {
-        Money::new(
-            self.came_in.minor.saturating_sub(self.spent.minor),
-            self.spent.currency,
-        )
+        let after = self.came_in.minor.saturating_sub(self.recurring.minor);
+        Money::new(after.saturating_sub(self.spent.minor), self.spent.currency)
     }
 
     fn key(&self, month: impl std::borrow::Borrow<Date>) -> String {
@@ -103,7 +101,7 @@ impl Page {
     }
 
     fn is_this_month(&self) -> bool {
-        self.month == budget::first(self.today)
+        self.month == months::first(self.today)
     }
 }
 
@@ -113,7 +111,7 @@ pub fn compare(spending: &Spending, month: Date, today: Date, only: Only) -> Opt
     if spending.oldest()? > before {
         return None;
     }
-    let is_now = budget::first(today) == month;
+    let is_now = months::first(today) == month;
     let (end, until) = if is_now {
         (today, month_before(today))
     } else {
@@ -146,7 +144,7 @@ pub struct Card {
 
 pub async fn card(app: &App) -> anyhow::Result<Option<Card>> {
     let today = today();
-    let (month, before) = (budget::first(today), month_before(budget::first(today)));
+    let (month, before) = (months::first(today), month_before(months::first(today)));
     let spending = Spending::load(&app.db).await?;
     if spending.spent(before, today, None) == 0 {
         return Ok(None);
@@ -180,10 +178,10 @@ pub async fn page(
     Query(asked): Query<Asked>,
 ) -> Result {
     let today = today();
-    let this = budget::first(today);
+    let this = months::first(today);
     let spending = Spending::load(&app.db).await?;
-    let oldest = spending.oldest().map_or(this, budget::first).min(this);
-    let month = budget::read_month(&asked.month).unwrap_or(this);
+    let oldest = spending.oldest().map_or(this, months::first).min(this);
+    let month = months::read(&asked.month).unwrap_or(this);
     let month = month.clamp(oldest, this);
 
     let look = |id: Option<i64>| {
@@ -219,6 +217,7 @@ pub async fn page(
                 start,
                 spent: spending.money(spending.spent(start, end, only)),
                 came_in: spending.money(spending.came_in(start, end)),
+                recurring: spending.money(spending.recurring(start, end)),
             }
         })
         .collect();
@@ -252,6 +251,7 @@ pub async fn page(
         month,
         spent: spending.money(spending.spent(month, end, only)),
         came_in: spending.money(spending.came_in(month, end)),
+        recurring: spending.money(spending.recurring(month, end)),
         change: compare(&spending, month, today, only),
         usual: usual
             .and_then(|m| i64::try_from(m).ok())

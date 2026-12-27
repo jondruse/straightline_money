@@ -1,0 +1,25 @@
+<section class="ink forecast" aria-labelledby="left">
+  <div class="total"><h2 class="ink-label" id="left">{% if now.left() < 0 %}Over your spending{% else %}Left to spend{% endif %} {% if now.by_pay %}until payday{% else %}this month{% endif %}</h2><b>{{ crate::ui::whole(now.money(now.left().saturating_abs())) }}</b><span>{% if let Some(a_day) = now.a_day(day) %}About {{ crate::ui::whole(*a_day) }} a day through {{ now.end.strftime("%A, %B %-d") }}{% else %}Through {{ now.end.strftime("%A, %B %-d") }}{% endif %}</span></div>
+  {% if now.to_spend() > 0 %}<progress class="on-ink{% if now.left() < 0 %} over{% endif %}" max="{{ now.to_spend() }}" value="{{ now.total_spent().clamp(0, now.to_spend()) }}" aria-label="Spent">{{ now.money(now.total_spent()) }}</progress>{% endif %}
+  <dl class="adds-up">
+    <div><dt>Income since {{ now.start.strftime("%B %-d") }}</dt><dd>{{ now.money(now.came_in()) }}</dd></div>
+    <div><dt>Allocated{% if now.is_about() %} <small>estimate</small>{% endif %}</dt><dd>{{ now.money(-now.total_allocated()) }}</dd></div>
+    <div class="answer"><dt>For spending</dt><dd>{{ now.money(now.to_spend()) }}</dd></div>
+    <div><dt>Spent so far</dt><dd>{{ now.money(-now.total_spent()) }}</dd></div>
+    <div class="answer"><dt>Left</dt><dd>{{ now.money(now.left()) }}</dd></div>
+  </dl>
+  <div class="ink-note stack-small">
+    {% if !now.by_pay %}<p>No regular pay was found yet, so this goes by the month. It follows your paydays once Straightline has seen a few.</p>{% endif %}
+    {% if now.is_pay_late(day) %}{% if let Some(pay) = now.next_pay %}<p>Your pay was expected on {{ pay.strftime("%B %-d") }}. Everything starts over once it arrives.</p>{% endif %}{% endif %}
+    {% if let Some(old) = old %}<p>The newest data is from {{ old.strftime("%B %-d") }}, so anything after that is missing. <a href="/import">Import a file</a></p>{% endif %}
+    {% if let Some(cash) = short_cash %}<p>{% if cash.minor < 0 %}Checking is {{ crate::ui::whole(cash.size()) }} short of what’s still allocated, so hold off on spending.{% else %}Checking only has {{ crate::ui::whole(*cash) }} after what’s still allocated, so don’t spend more than that.{% endif %}</p>{% endif %}
+  </div>
+</section>
+<section class="card" aria-labelledby="allocated">
+  <div class="card-head side-by-side"><h2 id="allocated">Allocated</h2><a href="/budget">See all</a></div>
+  <div class="cost"><p><b>{{ crate::ui::whole(now.money(now.total_allocated())) }}</b></p><span class="help">{{ crate::ui::whole(now.money(now.still_due())) }} still to go out</span></div>
+  {% let open = open() %}
+  {% for a in open.iter().take(5) %}{% call al::row(a, day) %}{% endcall %}{% endfor %}
+  {% if open.len() > 5 %}<details class="rest"><summary>Show {{ open.len() - 5 }} more</summary>{% for a in open.iter().skip(5) %}{% call al::row(a, day) %}{% endcall %}{% endfor %}</details>{% endif %}
+  {% if open.is_empty() %}<p class="card-foot help">{% if now.allocated.is_empty() %}Bills, rent and other recurring payments show up here once Straightline finds them.{% else %}Everything is paid until {% if now.by_pay %}payday{% else %}the end of the month{% endif %}.{% endif %}</p>{% endif %}
+</section>

@@ -1,4 +1,4 @@
-//! Subscriptions and bills.
+//! Recurring payments: bills, rent, subscriptions and anything else that repeats.
 
 use askama::Template;
 use axum::{
@@ -23,19 +23,7 @@ use crate::{
     recurring::{self, Cost, Details, Flag, Item, Kind, Overlap, SERVICES, State as Status},
 };
 
-const PAGE: &str = "/subscriptions";
-
-struct Section<'a> {
-    title: &'static str,
-    kind: Kind,
-    items: Vec<&'a Item>,
-}
-
-impl Section<'_> {
-    fn is_bills(&self) -> bool {
-        self.kind == Kind::Bill
-    }
-}
+const PAGE: &str = "/recurring";
 
 struct Day {
     date: Date,
@@ -55,19 +43,19 @@ impl Day {
 }
 
 #[derive(Template)]
-#[template(path = "subscriptions.html")]
-struct Subscriptions<'a> {
+#[template(path = "recurring.html")]
+struct Page<'a> {
     shell: Shell,
     today: Date,
     /// Whether some were found that nobody has looked at yet.
     fresh: bool,
-    sections: Vec<Section<'a>>,
+    /// The most expensive first, and what was switched off last.
+    tracked: Vec<&'a Item>,
     unsure: Vec<&'a Item>,
     cancelled: Vec<&'a Item>,
     news: Vec<(&'a Item, Flag)>,
     overlaps: Vec<Overlap<'a>>,
     cost: Option<Cost>,
-    bills: Option<Cost>,
     weeks: Vec<Day>,
     /// How many days of history there are, if that's too short to find yearly ones.
     history: Option<i64>,
@@ -82,21 +70,9 @@ pub async fn page(
     let today = today();
     let items = recurring::load(&app.db).await?;
     let of = |state| items.iter().filter(move |i| i.state == state);
-    let section = |title, kind| {
-        let mut mine: Vec<&Item> = of(Status::Active).filter(|i| i.kind == kind).collect();
-        // The most expensive first, and what was switched off last.
-        mine.sort_by_key(|i| -i.a_year().minor);
-        mine.extend(of(Status::Dismissed).filter(|i| i.kind == kind));
-        Section {
-            title,
-            kind,
-            items: mine,
-        }
-    };
-    let sections = [
-        section("Subscriptions", Kind::Subscription),
-        section("Bills", Kind::Bill),
-    ];
+    let mut tracked: Vec<&Item> = of(Status::Active).collect();
+    tracked.sort_by_key(|i| -i.a_year().minor);
+    tracked.extend(of(Status::Dismissed));
     let news = items
         .iter()
         .flat_map(|i| i.flags(today).into_iter().map(move |f| (i, f)));
@@ -116,24 +92,30 @@ pub async fn page(
     });
     let history = recurring::oldest(&app.db).await?;
     let history = history.map(|d| crate::cycles::days_between(d, today));
-    render(Subscriptions {
+    render(Page {
         shell: Shell::load(&app, &headers, csrf).await?,
         today,
         fresh: items.iter().any(|i| i.is_active() && !i.decided),
-        sections: sections
-            .into_iter()
-            .filter(|s| !s.items.is_empty())
-            .collect(),
+        tracked,
         unsure: of(Status::Unsure).collect(),
         cancelled: of(Status::Cancelled).collect(),
         news: news.collect(),
         overlaps: recurring::overlaps(&items),
-        cost: recurring::cost(&items, Kind::Subscription),
-        bills: recurring::cost(&items, Kind::Bill),
+        cost: recurring::cost(&items),
         weeks: weeks.collect(),
         has_accounts: history.is_some(),
         history: history.filter(|days| *days < 380),
     })
+}
+
+/// Where this page was before.
+pub async fn moved() -> Redirect {
+    Redirect::permanent(PAGE)
+}
+
+pub async fn moved_one(Path(id): Path<String>) -> Redirect {
+    let id = id.parse::<i64>().ok();
+    Redirect::permanent(&id.map_or(PAGE.into(), |id| format!("{PAGE}/{id}")))
 }
 
 pub async fn confirm(State(app): AppState) -> Result {
@@ -237,7 +219,7 @@ impl Problems {
 }
 
 #[derive(Template)]
-#[template(path = "subscription.html")]
+#[template(path = "recurring_item.html")]
 struct Detail {
     shell: Shell,
     today: Date,

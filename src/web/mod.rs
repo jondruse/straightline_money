@@ -52,8 +52,6 @@ use crate::{
 const SESSION_COOKIE: &str = "straightline_session";
 /// Ties a form to a browser before anyone has signed in.
 const VISITOR_COOKIE: &str = "straightline_visitor";
-/// Remembers how far ahead Home looks, on this device.
-const UNTIL_COOKIE: &str = "straightline_until";
 const MAX_FORM_BYTES: usize = 64 * 1024;
 /// Set once the key has been shown, after which no screen shows it again.
 const KEY_SHOWN: &str = "key_shown";
@@ -153,26 +151,25 @@ pub fn router(app: Arc<App>) -> Router {
         )
         .route("/spending", get(spending::page))
         .route("/net-worth", get(worth::page))
-        .route("/subscriptions", get(recurring::page).post(recurring::add))
-        .route("/subscriptions/new", get(recurring::new_page))
-        .route("/subscriptions/confirm", post(recurring::confirm))
-        .route("/subscriptions/seen", post(recurring::seen))
+        // Links in old alerts and bookmarks.
+        .route("/subscriptions", get(recurring::moved))
+        .route("/subscriptions/{id}", get(recurring::moved_one))
+        .route("/recurring", get(recurring::page).post(recurring::add))
+        .route("/recurring/new", get(recurring::new_page))
+        .route("/recurring/confirm", post(recurring::confirm))
+        .route("/recurring/seen", post(recurring::seen))
         .route(
-            "/subscriptions/{id}",
+            "/recurring/{id}",
             get(recurring::detail).post(recurring::edit),
         )
-        .route("/subscriptions/{id}/track", post(recurring::track))
-        .route("/subscriptions/{id}/cancel", post(recurring::cancel))
-        .route("/subscriptions/{id}/merge", post(recurring::merge))
-        .route("/subscriptions/{id}/delete", post(recurring::delete))
+        .route("/recurring/{id}/track", post(recurring::track))
+        .route("/recurring/{id}/cancel", post(recurring::cancel))
+        .route("/recurring/{id}/merge", post(recurring::merge))
+        .route("/recurring/{id}/delete", post(recurring::delete))
         .route("/calendar", get(calendar::page))
         .route("/calendar/link", post(calendar::renew))
         .route("/calendar/link/delete", post(calendar::turn_off))
         .route("/budget", get(budget::page))
-        .route(
-            "/budget/plan",
-            get(budget::plan_page).post(budget::save_plan),
-        )
         .route("/goals", get(goals::page).post(goals::add))
         .route("/goals/new", get(goals::new_page))
         .route("/goals/{id}", get(goals::detail).post(goals::edit))
@@ -389,7 +386,7 @@ fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
         .map(|(_, v)| v.to_owned())
 }
 
-/// `value` must be a token or a word from here, or empty.
+/// `value` must be a token made here, or empty.
 fn set_cookie(response: &mut Response, name: &str, value: &str, max_age: Option<i64>, https: bool) {
     let mut text = format!("{name}={value}; Path=/; HttpOnly; SameSite=Lax");
     if let Some(seconds) = max_age {

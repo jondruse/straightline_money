@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use jiff::{ToSpan, civil::Date};
 use sqlx::{FromRow, QueryBuilder, Sqlite, SqlitePool};
 
@@ -49,12 +49,13 @@ pub struct Account {
     pub currency: Currency,
     /// The last day that the account has news from. If that's a few days ago, it's today.
     pub known: Date,
-    /// What it held then.
+    /// What it held then. Zero if nobody knows.
     pub opening: i64,
+    pub has_balance: bool,
     /// What is expected after that, by day.
     pub moves: Vec<Move>,
-    /// Regular income that has arrived.
-    pub received: Vec<Move>,
+    /// The same regular things that already happened, but not bills.
+    pub past: Vec<Move>,
     /// Spending that isn't regular, and the number of days it was spread over.
     everyday: (i64, i64),
 }
@@ -126,6 +127,18 @@ pub async fn load(
     today: Date,
     until: Date,
 ) -> Result<Vec<Account>> {
+    let mut all = load_all(db, items, today, until).await?;
+    all.retain(|a| a.has_balance);
+    Ok(all)
+}
+
+/// The same, with the accounts that have no balance but do have transactions.
+pub async fn load_all(
+    db: &SqlitePool,
+    items: &[Item],
+    today: Date,
+    until: Date,
+) -> Result<Vec<Account>> {
     let held = worth::load(db).await?;
     let mut query = QueryBuilder::<Sqlite>::new(
         "SELECT t.id, t.account_id, t.day, t.amount, t.description, t.recurring_id,
@@ -150,18 +163,21 @@ pub async fn load(
     }
 
     let mut listed = accounts::list(db).await?;
-    listed.retain(|a| matches!(a.kind, Kind::Checking | Kind::Savings) && a.balance.is_some());
+    listed.retain(|a| matches!(a.kind, Kind::Checking | Kind::Savings));
     listed.sort_by_key(|a| (a.kind != Kind::Checking, -a.transactions, a.id));
     let mut found = Vec::new();
     for (place, account) in listed.into_iter().enumerate() {
         let rows = by_account.remove(&account.id).unwrap_or_default();
         let held = held.iter().find(|a| a.id == account.id);
         let since = held.and_then(worth::Account::balance_day);
-        let since = since.context("a balance has no day")?;
         // A bank's own balance is only as new as the bank says.
-        let newest = match rows.last() {
-            Some((day, _)) if !account.connected => since.max(*day),
-            _ => since,
+        let moved = rows.last().map(|(day, _)| *day);
+        let newest = match (since, moved) {
+            (Some(since), _) if account.connected => since,
+            (since, moved) => match since.max(moved) {
+                Some(day) => day,
+                None => continue,
+            },
         };
         let known = if days_between(newest, today) <= FRESH_DAYS {
             today
@@ -215,8 +231,9 @@ pub async fn load(
             currency: account.currency,
             known,
             opening: account.balance.map_or(0, |b| b.minor),
+            has_balance: account.balance.is_some(),
             moves,
-            received: regular.received,
+            past: regular.past,
             everyday: if window >= EVERYDAY_LEAST {
                 (everyday.max(0), window)
             } else {
@@ -230,7 +247,7 @@ pub async fn load(
 #[derive(Default)]
 struct Regular {
     moves: Vec<Move>,
-    received: Vec<Move>,
+    past: Vec<Move>,
     /// The transactions that belong to it.
     ids: Vec<i64>,
 }
@@ -283,10 +300,9 @@ fn regular(rows: &[(Date, Row)], known: Date, until: Date) -> Regular {
                 }
             };
             found.ids.extend(chain.iter().map(|c| c.id));
-            let past = chain.iter().map(|c| make(c.day, c.cents, false));
             found
-                .received
-                .extend(past.filter(|m| m.reason == Reason::Income));
+                .past
+                .extend(chain.iter().map(|c| make(c.day, c.cents, false)));
             if days_between(every.after(last.day, 1), known) > every.grace() {
                 continue;
             }
@@ -406,7 +422,8 @@ mod tests {
                 bill(date(2026, 12, 28), -90_000),
                 bill(date(2026, 12, 29), 500_000),
             ],
-            received: vec![],
+            has_balance: true,
+            past: vec![],
             everyday: (1_000, 10),
         };
         let days: Vec<i64> = account

@@ -2,9 +2,9 @@
 
 An open source, self-hosted money tracker for a household. One small binary, one SQLite file, US banks first.
 
-- **What's left to spend** before your next payday, after the bills and subscriptions still to come.
-- **Subscriptions and bills**, found by themselves, with price increases, renewals and overlaps.
-- **A budget with one number to watch**, and savings goals.
+- **Two piles of money**: what's allocated until your next payday, and what's left to spend.
+- **Recurring payments**, such as rent, bills and subscriptions, found by themselves, with price increases, renewals and overlaps.
+- **Savings goals** that are set aside first.
 - **A bill calendar** and a forecast of what your accounts will hold.
 - **Net worth and spending** over time, by month and category.
 - **Alerts** by email, ntfy or webhook.

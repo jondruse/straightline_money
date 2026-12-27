@@ -37,7 +37,7 @@
     <div class="group-head"><h2 id="month">{{ month.strftime("%B %Y") }}</h2><div class="actions">{% if let Some(m) = previous %}<a class="btn" href="{{ month_link(m) }}#month">{{ m.strftime("%b") }}</a>{% endif %}{% if let Some(m) = next %}<a class="btn" href="{{ month_link(m) }}#month">{{ m.strftime("%b") }}</a>{% endif %}</div></div>
     <div class="month"><b>Sun</b><b>Mon</b><b>Tue</b><b>Wed</b><b>Thu</b><b>Fri</b><b>Sat</b>
       {% for cell in cells %}<div class="{% if cell.date.month() != month.month() %}outside{% else if cell.date == today %}is-today{% endif %}"><time datetime="{{ cell.date }}">{{ cell.date.day() }}</time>
-        {% for place in cell.entries %}{% let e = entries[*place] %}{% if let Some(id) = e.item %}<a class="event{% if e.is_over(*today) %} past{% endif %}" href="/subscriptions/{{ id }}" title="{{ e.name }}, {{ e.price }}"><span class="look tiny look-{{ e.look }}">{{ crate::ui::icon(e.look, 12, 2.0) }}</span><span>{{ e.name }}</span></a>{% else %}<span class="event{% if e.is_over(*today) %} past{% endif %}" title="{{ e.name }}, {{ e.price }}"><span class="look tiny look-{{ e.look }}">{{ crate::ui::icon(e.look, 12, 2.0) }}</span><span>{{ e.name }}</span></span>{% endif %}{% endfor %}</div>
+        {% for place in cell.entries %}{% let e = entries[*place] %}{% if let Some(id) = e.item %}<a class="event{% if e.is_over(*today) %} past{% endif %}" href="/recurring/{{ id }}" title="{{ e.name }}, {{ e.price }}"><span class="look tiny look-{{ e.look }}">{{ crate::ui::icon(e.look, 12, 2.0) }}</span><span>{{ e.name }}</span></a>{% else %}<span class="event{% if e.is_over(*today) %} past{% endif %}" title="{{ e.name }}, {{ e.price }}"><span class="look tiny look-{{ e.look }}">{{ crate::ui::icon(e.look, 12, 2.0) }}</span><span>{{ e.name }}</span></span>{% endif %}{% endfor %}</div>
       {% endfor %}
     </div>
   </section>
@@ -46,7 +46,7 @@
       <div class="group-head"><h2 id="listed">{% if is_this_month() %}Still to come in {{ month.strftime("%B") }}{% else %}{{ month.strftime("%B") }}{% endif %}</h2></div>
       {% let all = listed() %}
       {% for e in all.iter() %}
-      {% if let Some(id) = e.item %}<a class="row slim" href="/subscriptions/{{ id }}">{% else %}<div class="row slim">{% endif %}<span class="look look-{{ e.look }}">{{ crate::ui::icon(e.look, 18, 2.0) }}</span><span class="row-words"><span>{{ e.name }}</span><small>{{ e.words() }}</small></span><span class="sum{% if e.comes_in() %} plus{% endif %}">{{ e.price }}</span>{% if e.item.is_some() %}</a>{% else %}</div>{% endif %}
+      {% if let Some(id) = e.item %}<a class="row slim" href="/recurring/{{ id }}">{% else %}<div class="row slim">{% endif %}<span class="look look-{{ e.look }}">{{ crate::ui::icon(e.look, 18, 2.0) }}</span><span class="row-words"><span>{{ e.name }}</span><small>{{ e.words() }}</small></span><span class="sum{% if e.comes_in() %} plus{% endif %}">{{ e.price }}</span>{% if e.item.is_some() %}</a>{% else %}</div>{% endif %}
       {% endfor %}
       {% if all.is_empty() %}<p class="card-foot help">Nothing{% if is_this_month() %} more{% endif %}.</p>{% endif %}
     </section>

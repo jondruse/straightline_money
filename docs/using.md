@@ -7,26 +7,32 @@
 
 SimpleFIN gives Straightline a link that can read your balances and transactions, and can't move money. Straightline encrypts that link with the key in `STRAIGHTLINE_KEY_FILE`.
 
-## Left to spend
+## Two piles: allocated and spending
 
-Home starts with what's left to spend: the money in your checking accounts, minus what will leave them before your next payday. You can switch it to the end of the month. The sum is shown, so you can check it:
+Every payday, your income goes into two piles:
 
-- **Bills and subscriptions** that checking pays. Those on a credit card are listed too, but only the card payment is taken out, so nothing counts twice.
-- **Card payments** at their usual size, if they come before payday. Anything else you owe on cards is shown, but not taken out.
-- **Savings**: regular transfers, and a daily share for each goal that has a date. A goal whose account already gets regular transfers isn't taken out again. A checking account that holds a goal's money doesn't count as spending money.
-- **Pay** only counts when you look past payday, and only once it's due to arrive. If bills would come before the pay, Home shows the lowest amount on the way.
+- **Allocated** is what already has a place to go before the next payday: bills, rent, subscriptions and other recurring payments, on any account or card. Planned savings are in it too: regular transfers to savings, and a daily share for each goal that has a date.
+- **Spending** is the rest: your income since the last payday, minus what's allocated until the next one. Every other purchase counts down from it on the day you make it, whether you pay from checking or with a card.
 
-Amounts that change are estimates from the last few. Everyday spending isn't taken out, because that's what the number is for.
+Home shows what's left to spend, with the whole sum. Budget shows everything in both piles, and earlier pay periods.
 
-## Subscriptions and bills
+- Paying off a credit card doesn't count, because its purchases already did.
+- Income is what arrived in your checking accounts. A checking account that holds a goal's money is left out.
+- Your payday is the day your largest regular income arrives. Until Straightline has seen it a few times, the piles go by the month.
+- What's left doesn't carry over. If pay is late, the period goes on until it arrives.
+- If you enter a balance and checking holds less than the number says, Home warns you.
 
-Straightline finds charges that repeat every week, two weeks, month, three months or year, including bills with a different amount each time. Subscriptions asks you to check the list, then tells you about new ones, higher prices, missed charges, yearly renewals, services that overlap, and charges after you cancel. You can add free trials by hand.
+Amounts that change are estimates from the last few.
+
+## Recurring
+
+Straightline finds charges that repeat every week, two weeks, month, three months or year, including ones with a different amount each time. Recurring asks you to check the list, then tells you about new ones, higher prices, missed charges, yearly renewals, services that overlap, and charges after you cancel. You can add rent, bills and free trials by hand.
 
 Yearly charges need more than a year of history. Banks often send only 90 days through SimpleFIN, so import an older file for those. Straightline helps you cancel, but it can't cancel anything for you.
 
 ## Net worth and spending
 
-Net worth adds up every account that counts, over any time and by month. Spending shows each month by category, without moves between your own accounts or card payments.
+Net worth adds up every account that counts, over any time and by month. Spending shows each month by category, with recurring payments as one separate sum, and without moves between your own accounts or card payments.
 
 An account from a file may have no balance yet. If the file has a running balance that adds up, Straightline uses it. If not, open the account and enter what your bank shows. Between balances, Straightline works out the rest from transactions. You can also add a house, a car, cash or a loan by hand, and update what it's worth when you like.
 
@@ -36,15 +42,13 @@ Calendar shows when bills and paydays fall, and what each checking and savings a
 
 Each person can make a secret link that adds the bills to Apple Calendar, Google Calendar or any other app that reads iCalendar feeds. The link shows each bill’s name, date, amount and paying account, and nothing else. Google reads it from the internet, so that only works if your server can be reached from there.
 
-## Budget and goals
-
-The budget has three parts. **Fixed** is your bills and subscriptions, which Straightline fills in. **Occasional** is for costs such as trips and gifts: set something aside each month, and what you don't spend carries over. **Flexible** is one number for everything else. You choose which categories go where.
+## Goals
 
 A savings goal follows an account's balance, or the amounts you enter by hand.
 
 ## Alerts
 
-Alerts tell you when you go over budget, when a large charge comes in, before a bill is due, and when a subscription changes. Choose what to hear about under Settings, Alerts, and add the places they go:
+Alerts tell you when you spend more than is there until payday, when a large charge comes in, before a bill is due, and when a recurring payment changes. Choose what to hear about under Settings, Alerts, and add the places they go:
 
 - **Email**, through your own mail account or server. Passwords are only ever sent over an encrypted connection.
 - **ntfy**, on ntfy.sh or your own server.

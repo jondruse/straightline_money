@@ -2,6 +2,6 @@
 <header class="join-hello">
   {% include "_logo.html" %}
   <div class="join-faces" aria-hidden="true"><span class="avatar large inviter">{{ crate::ui::initial(invited_by) }}</span><span class="avatar large av-1">{{ crate::ui::initial(name) }}</span></div>
-  <div><h1>Hi {{ name }}, {{ invited_by }} added you to the household</h1><p>{% if joined > 1 %}You’ll all{% else %}You’ll both{% endif %} see every account, bill and subscription.</p></div>
+  <div><h1>Hi {{ name }}, {{ invited_by }} added you to the household</h1><p>{% if joined > 1 %}You’ll all{% else %}You’ll both{% endif %} see every account and recurring payment.</p></div>
 </header>
 {% endmacro %}
