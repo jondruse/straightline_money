@@ -20,11 +20,11 @@ The first sync gets approximately 90 days of history. For older transactions, [i
 
 ## Accounts
 
-SimpleFIN does not send the type of an account. Straightline uses the name to find the type, so make sure that each type is correct. You can also set an account to off. Straightline does not count that account.
+SimpleFIN does not send the type of an account. Straightline uses the name to find the type, so make sure that each type is correct. You can also set **Count it** to off. Straightline does not count that account.
 
 If you [delete an account](accounts-and-net-worth.md#delete-an-account), the next sync does not add it again.
 
-If you have the same account from a file, you can combine the two accounts. Your categories stay, and duplicates are removed. You cannot undo this step.
+If you have the same account from a file, you can combine the two accounts. Open the details of the synced account, and select **Already here from a file?** Your categories stay, and duplicates are removed. You cannot undo this step.
 
 ## Pending transactions
 
@@ -32,8 +32,8 @@ A bank can send a transaction before it is complete. When the bank completes the
 
 ## If there is a problem
 
-**Accounts** shows a message when a connection does not operate. The message tells you what to do. For some problems, you must sign in to your bank again at SimpleFIN. If the server cannot get an answer, Straightline tries again.
+**Accounts** shows a message below **Worth a look** when a connection does not operate. The message tells you what to do. For some problems, you must sign in to your bank again at SimpleFIN. If the server cannot get an answer, Straightline tries again.
 
 ## If you disconnect
 
-Your accounts and transactions stay, but they get no new data. Also disable the connection at SimpleFIN.
+To stop the sync, select **Disconnect** on **Accounts**. Your accounts and transactions stay, but they get no new data. Also disable the connection at SimpleFIN.

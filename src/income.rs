@@ -7,7 +7,7 @@ use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 use crate::{
     money::Money,
     plan::{Plan, sounds_like_saving},
-    transactions::FLOW,
+    transactions::{self, Decision, FLOW},
 };
 
 /// Why money that came in isn't income.
@@ -32,6 +32,10 @@ pub struct Deposit {
     pub amount: Money,
     /// Nothing if it's income.
     pub why: Option<Why>,
+    /// Whether income from this payee comes again after a regular time.
+    pub is_regular: bool,
+    /// Whether it's in an account that the plan spends from.
+    pub can_count: bool,
 }
 
 impl Deposit {
@@ -109,6 +113,8 @@ pub async fn periods(db: &SqlitePool, plan: &Plan) -> Result<Vec<Period>> {
         let deposit = Deposit {
             id,
             day,
+            is_regular: plan.is_regular_income(&payee),
+            can_count: plan.counts_in(account_id),
             payee,
             account,
             category,
@@ -123,4 +129,19 @@ pub async fn periods(db: &SqlitePool, plan: &Plan) -> Result<Vec<Period>> {
         }
     }
     Ok(periods)
+}
+
+/// Says that money that came in is income, or that it isn't. Returns false if it isn't there.
+pub async fn choose(db: &SqlitePool, id: i64, is_income: bool) -> sqlx::Result<bool> {
+    if !is_income {
+        return transactions::decide(db, id, Decision::Transfer).await;
+    }
+    let category: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM categories WHERE kind = 'income' ORDER BY look = 'income' DESC, id LIMIT 1",
+    )
+    .fetch_optional(db)
+    .await?;
+    // Without a category for income, money that comes in without one is income.
+    let decision = category.map_or(Decision::NoCategory, Decision::Category);
+    transactions::decide(db, id, decision).await
 }

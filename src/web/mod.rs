@@ -158,7 +158,9 @@ pub fn router(app: Arc<App>) -> Router {
             get(transactions::detail).post(transactions::choose),
         )
         .route("/income", get(income::page))
-        .route("/net-worth", get(worth::page))
+        .route("/income/{id}/count", post(income::count))
+        .route("/income/{id}/leave-out", post(income::leave_out))
+        .route("/net-worth", get(accounts::moved))
         // Links in old alerts and bookmarks.
         .route("/subscriptions", get(recurring::moved))
         .route("/subscriptions/{id}", get(recurring::moved_one))

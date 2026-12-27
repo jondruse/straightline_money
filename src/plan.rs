@@ -820,6 +820,13 @@ impl Plan {
         self.counted.iter().any(|a| a.id == account)
     }
 
+    /// Whether income from this payee comes again after a regular time, such as a paycheck.
+    pub fn is_regular_income(&self, payee: &str) -> bool {
+        let name = categories::payee_stem(payee);
+        let mut past = self.counted.iter().flat_map(|a| &a.past);
+        past.any(|m| m.reason == Reason::Income && m.name.eq_ignore_ascii_case(&name))
+    }
+
     pub fn is_by_pay(&self) -> bool {
         self.by_pay
     }

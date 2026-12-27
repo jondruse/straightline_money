@@ -5,20 +5,21 @@ use axum::{
     Extension, Form,
     extract::{Path, Query, State},
     http::HeaderMap,
-    response::{IntoResponse, Redirect},
+    response::{IntoResponse, Redirect, Response},
 };
 use jiff::civil::Date;
 use serde::Deserialize;
 
 use super::{
     App, AppState, Csrf, Result, Token,
+    accounts::{self as accounts_page, Field, News, Trouble},
     pages::{self, Shell, today},
     render, render_with_problems, typed_amount,
 };
 use crate::{
     accounts::{self, Contents, Kind, Listed, NewAccount},
     money::{Currency, Money},
-    recurring, worth,
+    recurring, ui, worth,
 };
 
 const PAGE: &str = "/accounts";
@@ -30,6 +31,8 @@ pub struct Fields {
     kind: String,
     balance: String,
     day: String,
+    /// Not empty if the form is in the list of accounts, which people go back to then.
+    stay: String,
 }
 
 #[derive(Default)]
@@ -127,6 +130,14 @@ fn typed_balance(text: &str, kind: Kind, currency: Currency) -> Option<Money> {
     Some(money)
 }
 
+/// To the list of accounts, or to the page of this one.
+fn back(id: i64, stays: bool) -> Response {
+    if stays {
+        return accounts_page::back_to(id);
+    }
+    Redirect::to(&format!("{PAGE}/{id}")).into_response()
+}
+
 fn typed_name(text: &str) -> Option<&str> {
     let name = text.trim();
     (!name.is_empty() && name.chars().count() <= 60).then_some(name)
@@ -216,13 +227,27 @@ pub async fn enter_balance(
         return Ok(pages::not_found().await);
     };
     let balance = typed_balance(&fields.balance, account.kind, account.currency);
-    let day: Option<Date> = fields.day.trim().parse().ok();
+    let stays = !fields.stay.is_empty();
+    let day: Option<Date> = if stays {
+        Some(today())
+    } else {
+        fields.day.trim().parse().ok()
+    };
     let day = day.filter(|d| d.year() >= 1970 && *d <= today());
     if let (Some(balance), Some(day)) = (balance, day) {
         if !accounts::enter_balance(&app.db, id, day, balance).await? {
             return Ok(pages::stale_form());
         }
-        return Ok(Redirect::to(&format!("{PAGE}/{id}")).into_response());
+        return Ok(back(id, stays));
+    }
+    if stays {
+        let trouble = Trouble {
+            account: id,
+            field: Field::Balance,
+            typed: fields.balance,
+            words: NO_BALANCE,
+        };
+        return accounts_page::show(&app, &headers, csrf, News::default(), Some(trouble)).await;
     }
     let problems = Problems {
         name: None,
@@ -247,9 +272,19 @@ pub async fn rename(
     Path(id): Path<i64>,
     Form(fields): Form<Fields>,
 ) -> Result {
+    let stays = !fields.stay.is_empty();
     if let Some(name) = typed_name(&fields.name) {
         accounts::rename(&app.db, id, name).await?;
-        return Ok(Redirect::to(&format!("{PAGE}/{id}")).into_response());
+        return Ok(back(id, stays));
+    }
+    if stays {
+        let trouble = Trouble {
+            account: id,
+            field: Field::Name,
+            typed: fields.name,
+            words: NO_NAME,
+        };
+        return accounts_page::show(&app, &headers, csrf, News::default(), Some(trouble)).await;
     }
     let problems = Problems {
         name: Some(NO_NAME),
@@ -264,6 +299,42 @@ struct DeletePage {
     shell: Shell,
     a: Listed,
     c: Contents,
+}
+
+impl DeletePage {
+    /// What else goes away.
+    fn goes(&self) -> Vec<String> {
+        let c = &self.c;
+        let mut all = Vec::new();
+        if c.transactions > 0 {
+            let count = ui::counted(c.transactions, "transaction");
+            all.push(format!("{count}, with the categories you chose"));
+        }
+        if c.balances > 0 {
+            let count = ui::counted(c.balances, "balance");
+            all.push(format!(
+                "{count}, so your net worth changes for earlier days too"
+            ));
+        }
+        if !c.recurring.is_empty() {
+            let count = ui::counted(c.recurring.len(), "recurring payment");
+            let names = c.recurring.join(", ");
+            all.push(format!("{count} that only this account pays: {names}"));
+        }
+        if self.a.kind.is_debt() {
+            all.push("Its section in the plan, with the amounts you chose".into());
+        }
+        if !c.goals.is_empty() {
+            all.push(format!(
+                "What you saved for {}. The goal stays, but it no longer counts this account.",
+                c.goals.join(", ")
+            ));
+        }
+        if !c.loans.is_empty() {
+            all.push(format!("The property value of {}", c.loans.join(", ")));
+        }
+        all
+    }
 }
 
 /// Says what goes away, before anything does.

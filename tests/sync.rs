@@ -95,7 +95,7 @@ async fn a_pasted_token_brings_in_accounts_and_transactions() {
     // The card payment is matched across the two banks.
     assert!(find(db, "THANK YOU").await.unwrap().is_transfer);
     let page = jon.get("/accounts?found=2").await;
-    assert!(page.body.contains("We found 2 accounts") && page.body.contains("$5,195.62"));
+    assert!(page.body.contains("We found 2 accounts") && page.body.contains("$5,196"));
     // The request asks for pending ones too, and for no more than SimpleFIN allows.
     let query = bank.change(|i| i.requests[0].clone());
     assert!(query.contains("version=2") && query.contains("pending=1"));
@@ -208,7 +208,7 @@ async fn messages_from_the_bank_are_shown_and_escaped() {
     let page = jon.get("/accounts").await;
     assert!(
         page.body
-            .contains("Sign in to this bank again at SimpleFIN")
+            .contains("needs you</span><span class=\"mut\">Sign in to it again at SimpleFIN")
     );
     assert!(page.body.contains("Too many requests"));
     assert!(!page.body.contains("<script>alert"));
@@ -415,7 +415,7 @@ async fn a_deleted_account_stays_away_until_someone_wants_it_back() {
     assert_eq!(number(db, "SELECT COUNT(*) FROM sync_notes").await, 0);
     // Its bank has no accounts now, but that's no reason to ask for the whole history.
     let page = jon.get("/accounts").await.body;
-    assert!(page.contains("Deleted accounts") && page.contains("Sync it again"));
+    assert!(page.contains("The next sync adds it again") && page.contains("Sync it again"));
     let again = [("id", "A2")];
     jon.submit("/accounts", "/accounts/deleted/restore", &again)
         .await

@@ -2,21 +2,18 @@
 {% block title %}Delete {{ a.name }}{% endblock %}
 {% block at_accounts %} class="on"{% endblock %}
 {% block tab_more %} aria-current="page"{% endblock %}
-{% macro no() %}{{ crate::ui::icon("close", 18, 2.4) }}{% endmacro %}
 {% block main %}
-<header class="lead"><h1>Delete {{ a.name }}?</h1><p>This deletes the account and what the list shows. You can’t undo it. {% if !a.tracked %}It’s already switched off, so it counts toward nothing.{% else %}To keep its history but stop counting it, switch it off on the accounts page instead.{% endif %}</p></header>
-<div class="settings">
-  <section class="card padded can" aria-label="What happens">
-    {% if c.transactions > 0 %}<div class="no">{% call no() %}{% endcall %}<span>{{ crate::ui::counted(c.transactions, "transaction") }}, with the categories you chose</span></div>{% endif %}
-    {% if c.balances > 0 %}<div class="no">{% call no() %}{% endcall %}<span>{{ crate::ui::counted(c.balances, "balance") }}, so your net worth changes for earlier days too</span></div>{% endif %}
-    {% if !c.recurring.is_empty() %}<div class="no">{% call no() %}{% endcall %}<span>{{ crate::ui::counted(c.recurring.len(), "recurring payment") }} that only this account pays: {{ c.recurring.join(", ") }}</span></div>{% endif %}
-    {% if a.kind.is_debt() %}<div class="no">{% call no() %}{% endcall %}<span>Its section in the plan, with the amounts you chose</span></div>{% endif %}
-    {% if !c.goals.is_empty() %}<div class="no">{% call no() %}{% endcall %}<span>What you saved for {{ c.goals.join(", ") }}. The goal stays, but it no longer counts this account.</span></div>{% endif %}
-    {% if !c.loans.is_empty() %}<div class="no">{% call no() %}{% endcall %}<span>The property value of {{ c.loans.join(", ") }}</span></div>{% endif %}
-    {% if c.is_synced %}<div class="yes">{{ crate::ui::icon("check", 18, 2.4) }}<span>The bank stays connected, and the next sync doesn’t bring this account back</span></div>{% endif %}
-    <p class="help">Your other accounts stay as they are. Money that moved between them and this account may count as income or spending from now on.</p>
+<header class="page-head"><h1>Delete an account</h1></header>
+<section class="card padded" aria-label="What happens">
+  {# The accounts page shows this part in its list. #}
+  <div class="sure" id="sure">
+    <p class="nm">Delete {{ a.name }}? You can’t undo this.{% if !self.goes().is_empty() %} It also deletes:{% endif %}</p>
+    {% if !self.goes().is_empty() %}<ul>{% for words in self.goes() %}<li>{{ words }}</li>{% endfor %}</ul>{% endif %}
+    {% if c.is_synced %}<p class="mut">The bank stays connected, and the next sync doesn’t bring this account back.</p>{% endif %}
+    <p class="mut">Your other accounts stay as they are. Money that moved between them and this account may count as income or spending from now on.</p>
+    <p class="mut">{% if a.tracked %}To keep the history, switch off “Count it” instead.{% else %}It’s already switched off, so it counts toward nothing.{% endif %}</p>
     <form method="post" action="/accounts/{{ a.id }}/delete"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><input type="hidden" name="sure" value="yes">
-      <div class="actions"><a class="btn" href="/accounts/{{ a.id }}">Keep it</a><button class="btn danger">Delete {{ a.name }}</button></div></form>
-  </section>
-</div>
+      <div class="actions"><a class="btn" href="/accounts?open={{ a.id }}#item-{{ a.id }}" data-keep>Keep it</a><button class="btn bad">Delete this account</button></div></form>
+  </div>
+</section>
 {% endblock %}

@@ -1,25 +1,17 @@
-//! Net worth over time.
+//! The chart of net worth on the overview. The accounts page has the months.
 
-use askama::Template;
-use axum::{
-    Extension,
-    extract::{Query, State},
-    http::HeaderMap,
-};
 use jiff::{ToSpan, civil::Date};
 use serde::Deserialize;
 
 use super::{
-    App, AppState, Csrf, Result, Token,
+    App,
     chart::{self, Plot},
-    pages::{Shell, today},
-    render,
+    pages::today,
 };
 use crate::{
     accounts,
     money::{Currency, Money},
-    months,
-    worth::{self, Account, GROUPS},
+    worth::{self, Account},
 };
 
 #[derive(Deserialize, Default)]
@@ -33,7 +25,6 @@ const RANGES: [(&str, &str); 4] = [("1m", "1M"), ("3m", "3M"), ("1y", "1Y"), ("a
 /// The least that "All" shows.
 const LEAST_DAYS: i64 = 30;
 
-/// The chart, on its own page and on the overview.
 pub struct Card {
     pub plot: Plot,
     pub now: Money,
@@ -42,8 +33,6 @@ pub struct Card {
     pub first: Date,
     pub middle: Date,
     pub range: &'static str,
-    /// The address of the page it's on.
-    pub at: &'static str,
 }
 
 impl Card {
@@ -51,13 +40,7 @@ impl Card {
         RANGES
     }
 
-    fn new(
-        all: &[Account],
-        currency: Currency,
-        asked: &str,
-        at: &'static str,
-        today: Date,
-    ) -> Option<Self> {
+    fn new(all: &[Account], currency: Currency, asked: &str, today: Date) -> Option<Self> {
         let since = worth::since(all, currency)?;
         let range = RANGES.iter().find(|r| r.0 == asked).map_or("3m", |r| r.0);
         let from = match range {
@@ -87,92 +70,12 @@ impl Card {
             first: first.0,
             middle: days[days.len() / 2].0,
             range,
-            at,
         })
     }
 }
 
-pub async fn card(app: &App, asked: &Asked, at: &'static str) -> anyhow::Result<Option<Card>> {
+pub async fn card(app: &App, asked: &Asked) -> anyhow::Result<Option<Card>> {
     let all = worth::load(&app.db).await?;
     let currency = accounts::main_currency(&app.db).await?;
-    Ok(Card::new(&all, currency, &asked.range, at, today()))
-}
-
-struct Month {
-    /// Its last day, or today.
-    day: Date,
-    groups: Vec<Money>,
-    total: Money,
-    /// Since the month before.
-    change: Option<Money>,
-}
-
-#[derive(Template)]
-#[template(path = "net_worth.html")]
-struct Page {
-    shell: Shell,
-    today: Date,
-    card: Option<Card>,
-    /// The groups that have accounts.
-    groups: Vec<&'static str>,
-    months: Vec<Month>,
-    /// Accounts without a balance, by ID and name.
-    unknown: Vec<(i64, String)>,
-    /// How many are in another currency.
-    left_out: usize,
-}
-
-pub async fn page(
-    State(app): AppState,
-    Extension(Csrf(csrf)): Token,
-    headers: HeaderMap,
-    Query(asked): Query<Asked>,
-) -> Result {
-    let today = today();
-    let all = worth::load(&app.db).await?;
-    let currency = accounts::main_currency(&app.db).await?;
-    let mine = || {
-        let all = all.iter();
-        all.filter(|a| a.tracked && a.currency == currency && a.latest().is_some())
-    };
-    let used: Vec<usize> = (0..GROUPS.len())
-        .filter(|place| mine().any(|a| worth::group(a.kind) == *place))
-        .collect();
-    let mut months: Vec<Month> = Vec::new();
-    let mut month = worth::since(&all, currency).map(months::first);
-    while let Some(start) = month.filter(|m| *m <= today) {
-        let day = start.last_of_month().min(today);
-        let groups = worth::by_group(&all, currency, day);
-        let total = worth::total(&all, currency, day);
-        months.push(Month {
-            day,
-            groups: used
-                .iter()
-                .map(|g| Money::new(groups[*g], currency))
-                .collect(),
-            change: months
-                .last()
-                .map(|before| Money::new(total.minor.saturating_sub(before.total.minor), currency)),
-            total,
-        });
-        month = Some(start.saturating_add(1.month()));
-    }
-    months.reverse();
-    let listed = accounts::list(&app.db).await?;
-    render(Page {
-        shell: Shell::load(&app, &headers, csrf).await?,
-        today,
-        card: Card::new(&all, currency, &asked.range, "/net-worth", today),
-        groups: used.iter().map(|g| GROUPS[*g].0).collect(),
-        months,
-        left_out: listed
-            .iter()
-            .filter(|a| a.currency != currency && a.balance.is_some())
-            .count(),
-        unknown: listed
-            .into_iter()
-            .filter(|a| a.balance.is_none())
-            .map(|a| (a.id, a.name))
-            .collect(),
-    })
+    Ok(Card::new(&all, currency, &asked.range, today()))
 }

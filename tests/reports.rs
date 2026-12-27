@@ -63,7 +63,7 @@ async fn an_imported_account_gets_a_balance_by_hand() {
     let mut jon = server.ready().await;
     imported(&mut jon).await;
     // Every page says what is missing, and where to add it.
-    for path in ["/overview", "/plan", "/accounts", "/calendar", "/net-worth"] {
+    for path in ["/overview", "/plan", "/accounts", "/calendar"] {
         let page = jon.get(path).await;
         assert!(page.body.contains(r#"href="/accounts/1""#), "{path}");
     }
@@ -103,7 +103,9 @@ async fn an_imported_account_gets_a_balance_by_hand() {
     );
 
     assert!(jon.get("/overview").await.body.contains("$470"));
-    assert!(jon.get("/net-worth?range=1m").await.body.contains("$600"));
+    // The account counts at the end of each month since its first transaction.
+    let page = jon.get("/accounts").await.body;
+    assert!(page.contains("Net worth") && page.contains("$470.00"));
     let calendar = jon.get("/calendar").await;
     assert!(calendar.body.contains("My Checking at its lowest"));
     assert!(!calendar.body.contains("No forecast"));
@@ -170,8 +172,12 @@ async fn accounts_can_be_added_by_hand() {
     let all = worth::load(db).await.unwrap();
     let total = worth::total(&all, Currency::USD, today()).minor;
     assert_eq!(total, 13_987_950);
-    let page = jon.get("/net-worth").await;
-    for words in ["Property", "Loans", "Credit cards", "$139,880"] {
+    let page = jon.get("/accounts").await;
+    let owe = ["You own<b>$390,000</b>", "You owe<b>$250,121</b>"];
+    for words in ["Property", "Loans", "Credit cards", "$139,880"]
+        .into_iter()
+        .chain(owe)
+    {
         assert!(page.body.contains(words), "{words}");
     }
 
@@ -193,6 +199,62 @@ async fn accounts_can_be_added_by_hand() {
         .await;
     assert_eq!(gone.location(), "/accounts");
     assert_eq!(jon.get("/accounts/1").await.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn details_on_the_accounts_page_save_in_place() {
+    let server = Server::start().await;
+    let db = &server.app.db;
+    let mut jon = server.ready().await;
+    add(&mut jon, "Lake house", "property", "390000").await;
+    add(&mut jon, "Card", "credit_card", "120.50").await;
+    let old = today().saturating_sub(40.days());
+    sqlx::query("INSERT INTO balances VALUES (1, ?, 30000000, 'USD')")
+        .bind(old.to_string())
+        .execute(db)
+        .await
+        .unwrap();
+    let page = jon.get("/accounts").await.body;
+    assert!(page.contains("Lake house value updated") && page.contains("$90,000 more, in "));
+
+    // What people owe has no minus in its field, and stays a debt when it's saved.
+    assert!(page.contains(r#"value="120.50""#));
+    let stay = ("stay", "yes");
+    let fields = [("balance", "99.5"), stay];
+    let saved = jon
+        .submit("/accounts", "/accounts/2/balance", &fields)
+        .await;
+    assert_eq!(saved.location(), "/accounts?open=2#item-2");
+    assert_eq!(held(db, "Card").await, Some(-9_950));
+    let fields = [("name", "Visa"), stay];
+    let saved = jon.submit("/accounts", "/accounts/2/rename", &fields).await;
+    assert_eq!(saved.location(), "/accounts?open=2#item-2");
+    for (path, field, typed, words) in [
+        ("balance", "balance", "lots", "Enter an amount"),
+        ("rename", "name", " ", "Enter a name"),
+    ] {
+        let path = format!("/accounts/2/{path}");
+        let page = jon
+            .submit("/accounts", &path, &[(field, typed), stay])
+            .await;
+        assert_eq!(page.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(page.body.contains(words) && page.body.contains(r#"id="accounts""#));
+        assert!(
+            page.body.contains(&format!(r#"value="{typed}""#)),
+            "{typed}"
+        );
+    }
+
+    // An account that is off stays in the list, but not in the total.
+    jon.submit("/accounts", "/accounts/1", &[("kind", "property")])
+        .await
+        .location();
+    let page = jon.get("/accounts").await.body;
+    assert!(page.contains("Not counted") && page.contains("You own<b>$0</b>"));
+    // Net worth had its own page before. Browsers must not remember that it's gone.
+    let old = jon.get("/net-worth").await;
+    assert_eq!(old.status, StatusCode::TEMPORARY_REDIRECT);
+    assert_eq!(old.location(), "/accounts");
 }
 
 #[tokio::test]
@@ -301,7 +363,7 @@ async fn spending_adds_up() {
     let home = jon.get("/overview?range=1y").await;
     assert!(home.body.contains("Spending in ") && !home.body.contains("/spending"));
     assert_eq!(jon.get("/spending").await.status, StatusCode::NOT_FOUND);
-    for path in ["/net-worth?range=all", "/net-worth?range=x"] {
+    for path in ["/overview?range=all", "/overview?range=x"] {
         assert_eq!(jon.get(path).await.status, StatusCode::OK, "{path}");
     }
 }
@@ -337,7 +399,7 @@ async fn income_is_the_same_as_in_the_plan() {
     assert!(others.any(|d| d.payee == "Interest" && d.why == Some(Why::Elsewhere)));
 
     let page = jon.get("/income").await.body;
-    assert!(page.contains("This pay period, ") && page.contains("+$4,200.00"));
+    assert!(page.contains("Income this pay period") && page.contains("+$4,200.00"));
     let id = periods[1].income[0].id;
     let sum = |all: &[income::Period]| all.iter().map(|p| p.total.minor).sum::<i64>();
     let all = sum(&periods);
@@ -363,8 +425,26 @@ async fn income_is_the_same_as_in_the_plan() {
         let less = if why.is_some() { 420_000 } else { 0 };
         assert_eq!(sum(&after), all - less);
     }
-    for odd in ["0", "2", "99", "x"] {
-        let page = jon.get(&format!("/income?page={odd}")).await;
+    // The same from the page itself, without a visit to the transaction.
+    let sent = [("back", "/income?all=yes")];
+    let path = format!("/income/{id}");
+    for (choice, less) in [("leave-out", 420_000), ("count", 0)] {
+        let path = format!("{path}/{choice}");
+        let saved = jon.submit("/income", &path, &sent).await;
+        assert_eq!(saved.location(), "/income?all=yes");
+        assert_eq!(sum(&load().await), all - less, "{choice}");
+    }
+    let odd = jon.submit("/income", "/income/99999/count", &sent).await;
+    assert_eq!(odd.status, StatusCode::FORBIDDEN);
+    // Interest in savings can't count, so there is no button for it.
+    let others = load().await;
+    let mut others = others.iter().flat_map(|p| &p.others);
+    let interest = others.find(|d| d.payee == "Interest").unwrap().id;
+    let page = jon.get("/income?all=yes").await.body;
+    assert!(page.contains(&format!("/transactions/{interest}?back=")));
+    assert!(!page.contains(&format!("/income/{interest}/count")));
+    for odd in ["open=x", "all=", "open=1999-01-01&all=yes", "page=2"] {
+        let page = jon.get(&format!("/income?{odd}")).await;
         assert_eq!(page.status, StatusCode::OK, "{odd}");
     }
 }

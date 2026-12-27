@@ -156,7 +156,7 @@ pub async fn overview(
     let uncounted = accounts.iter().filter(|a| a.balance.is_none());
     render(Overview {
         uncounted: uncounted.map(|a| (a.id, a.name.clone())).collect(),
-        worth: worth::card(&app, &asked, "/overview").await?,
+        worth: worth::card(&app, &asked).await?,
         spending: spending::card(&app).await?,
         went_up: increases.max_by_key(|i| i.day),
         recurring: recurring::cost(&items),

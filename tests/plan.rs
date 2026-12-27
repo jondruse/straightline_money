@@ -829,8 +829,8 @@ async fn a_loan_and_its_property_are_filled_in_on_the_plan() {
     for words in ["$390,000", "Yours after the loan", "$140,000", "6.00%"] {
         assert!(page.contains(words), "{words}");
     }
-    let worth = jon.get("/net-worth").await.body;
-    assert!(worth.contains("$140,000"));
+    let worth = jon.get("/accounts").await.body;
+    assert!(worth.contains("By hand, $140,000 of it is yours"));
 
     // The same house again changes its value, and never adds a second one.
     let home = home.id.to_string();

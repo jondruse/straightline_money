@@ -18,7 +18,7 @@
 <div class="row-of-two">
 {% if let Some(w) = worth %}<section class="card quiet-worth light">{% call chart::worth(w) %}{% endcall %}
   {% if !uncounted.is_empty() %}<p class="help">Not counted yet, because there’s no balance: {% for (id, name) in uncounted %}{% if !loop.first %}, {% endif %}<a href="/accounts/{{ id }}">{{ name }}</a>{% endfor %}</p>{% endif %}
-  <div><a href="/net-worth">See by month</a></div></section>{% endif %}
+  <div><a href="/accounts">See by month</a></div></section>{% endif %}
 <section class="card" aria-labelledby="accounts">
   <div class="card-head side-by-side"><h2 id="accounts">Accounts</h2><a href="/accounts">See all</a></div>
   {% for account in accounts %}

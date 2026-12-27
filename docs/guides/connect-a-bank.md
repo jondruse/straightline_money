@@ -18,4 +18,4 @@ SimpleFIN is a separate service for US banks. It costs approximately $15 a year.
 
 A token operates one time. If Straightline does not accept it, make a new token.
 
-If you have the same account from a file, select **Already here from a file?** below the account. You can then combine the two accounts.
+If you have the same account from a file, open the details of the synced account on **Accounts**, and select **Already here from a file?** You can then combine the two accounts.

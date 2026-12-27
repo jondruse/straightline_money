@@ -174,6 +174,23 @@ impl Listed {
     pub fn is_kind(&self, kind: &Kind) -> bool {
         self.kind == *kind
     }
+
+    /// The name of its icon.
+    pub fn look(&self) -> &'static str {
+        let name = self.name.to_lowercase();
+        let mut words = name.split(|c: char| !c.is_alphanumeric());
+        let is_car = words.any(|w| matches!(w, "car" | "auto" | "truck" | "vehicle" | "van"));
+        match self.kind {
+            Kind::Loan | Kind::Property if is_car => "car",
+            Kind::Checking => "budget",
+            Kind::Savings => "shield",
+            Kind::CreditCard => "card",
+            Kind::Loan => "bank",
+            Kind::CreditLine => "key",
+            Kind::Mortgage | Kind::Property => "home",
+            Kind::Other => "other",
+        }
+    }
 }
 
 /// The accounts that count, oldest first.

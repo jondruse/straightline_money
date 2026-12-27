@@ -5,7 +5,7 @@ use std::{borrow::Borrow, fmt};
 use askama::filters::HtmlSafe;
 use jiff::civil::Date;
 
-use crate::money::Money;
+use crate::money::{Currency, Money};
 
 /// A line icon from Lucide (ISC license), drawn in the text color. Icons are decoration only,
 /// so they are hidden from screen readers.
@@ -99,6 +99,10 @@ pub fn icon(name: &str, size: u8, stroke: f32) -> Icon {
         }
         "code" => r#"<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>"#,
         "mail" => r#"<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-10 6L2 7"/>"#,
+        "card" => r#"<rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/>"#,
+        "car" => {
+            r#"<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/>"#
+        }
         "calendar" => {
             r#"<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>"#
         }
@@ -278,6 +282,29 @@ pub fn whole(money: impl Borrow<Money>) -> String {
     text.replacen(&zeros, "", 1)
 }
 
+/// "$94.2k" or "$1.25M", for charts. Small amounts are whole.
+pub fn short(money: impl Borrow<Money>) -> String {
+    let money = *money.borrow();
+    let size = money.minor.unsigned_abs() / 10_u64.pow(money.currency.decimals());
+    let number = match size {
+        ..10_000 => return whole(money),
+        10_000..999_950 => {
+            let tenths = (size + 50) / 100;
+            format!("{}.{}k", tenths / 10, tenths % 10)
+        }
+        _ => {
+            let parts = (size + 5_000) / 10_000;
+            format!("{}.{:02}M", count(parts / 100), parts % 100)
+        }
+    };
+    let minus = if money.minor < 0 { "−" } else { "" };
+    if money.currency == Currency::USD {
+        format!("{minus}${number}")
+    } else {
+        format!("{minus}{number} {}", money.currency)
+    }
+}
+
 /// "1284.60", for a field.
 pub fn plain(money: Money) -> String {
     let text = money.to_string();
@@ -329,6 +356,20 @@ mod tests {
         assert_eq!(whole(Money::usd(146_750)), "$1,468");
         let yen = Money::new(1_200, "JPY".parse().unwrap());
         assert_eq!(whole(yen), yen.to_string());
+    }
+
+    #[test]
+    fn large_amounts_are_short_in_charts() {
+        let words = |dollars: i64| short(Money::usd(dollars * 100));
+        assert_eq!(words(9_999), "$9,999");
+        assert_eq!(words(94_210), "$94.2k");
+        assert_eq!(words(-286_400), "−$286.4k");
+        assert_eq!(
+            (words(999_949), words(999_950)),
+            ("$999.9k".into(), "$1.00M".into())
+        );
+        let euros = Money::new(1_234_000, "EUR".parse().unwrap());
+        assert_eq!(short(euros), "12.3k EUR");
     }
 
     #[test]

@@ -260,8 +260,31 @@ document.addEventListener("toggle", markBars, true);
 markBars();
 
 // Only one can be open at a time, so the browser would close the new one next to the old one.
+let wereOpen = null;
 document.addEventListener("htmx:beforeSwap", (event) => {
-  if (event.detail.target.id !== "recurring") return;
-  for (const item of event.detail.target.querySelectorAll(".it")) item.removeAttribute("name");
+  const { target } = event.detail;
+  if (!["recurring", "accounts", "income"].includes(target.id)) return;
+  const items = [...target.querySelectorAll(".it")];
+  for (const item of items) item.removeAttribute("name");
+  // The other pages say themselves which one is open.
+  wereOpen = target.id === "income" ? items.filter((item) => item.open).map((item) => item.id) : null;
 });
-document.addEventListener("htmx:afterSettle", markBars);
+document.addEventListener("htmx:afterSettle", (event) => {
+  const isHere = (id) => document.getElementById(id);
+  // Without the latest paycheck, there can be months in place of the pay periods.
+  if (wereOpen?.some(isHere)) {
+    for (const item of document.querySelectorAll(".it")) item.open = wereOpen.includes(item.id);
+  }
+  wereOpen = null;
+  if (event.detail.target.matches(".asking")) event.detail.target.querySelector("[data-keep]")?.focus();
+  markBars();
+});
+
+// "Keep it" goes back to the details of the account, without another page.
+document.addEventListener("click", (event) => {
+  const asking = event.target.closest?.("[data-keep]")?.closest(".asking");
+  if (!asking) return;
+  event.preventDefault();
+  asking.replaceChildren();
+  asking.closest(".it").querySelector("summary").focus();
+});
