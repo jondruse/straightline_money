@@ -7,6 +7,7 @@ pub mod config;
 pub mod cycles;
 pub mod db;
 pub mod demo;
+pub mod docs;
 pub mod feed;
 pub mod files;
 pub mod forecast;

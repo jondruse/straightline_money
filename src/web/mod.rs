@@ -13,6 +13,7 @@ mod budget;
 mod calendar;
 mod categories;
 mod chart;
+mod docs;
 mod goals;
 mod household;
 mod import;
@@ -192,6 +193,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/settings/sign-out-others", post(settings::sign_out_others))
         .route("/settings/server", get(settings::server_page))
         .route("/settings/backup", post(settings::back_up))
+        .route("/docs", get(docs::page))
+        .route("/docs/{*path}", get(docs::one))
         .route("/more", get(pages::more))
         .route("/categories", get(categories::page).post(categories::add))
         .route("/categories/{id}/rename", post(categories::rename))

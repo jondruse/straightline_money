@@ -1,0 +1,12 @@
+{% extends "app.html" %}
+{% import "_doc.html" as d %}
+{% block title %}{{ kind.title() }}{% endblock %}
+{% block at_docs %} class="on"{% endblock %}
+{% block tab_more %} aria-current="page"{% endblock %}
+{% block main %}
+<div class="slim-page column">
+  <a class="back" href="/docs">{{ crate::ui::icon("back", 16, 2.2) }}Docs</a>
+  <header class="page-head"><h1>{{ kind.title() }}</h1><span>{{ kind.about() }}</span></header>
+  <section class="card" aria-label="{{ kind.title() }}">{% for one in docs %}{% call d::row(one) %}{% endcall %}{% endfor %}</section>
+</div>
+{% endblock %}

@@ -1,43 +1,50 @@
 # Straightline
 
-An open source, self-hosted money tracker for a household. One small binary, one SQLite file, US banks first.
+Straightline is an open source money tracker for a household. You run it on your own server. It is one small program with one SQLite file, and it supports US banks first.
 
-- **Two piles of money**: what's allocated until your next payday, and what's left to spend.
-- **Recurring payments**, such as rent, bills and subscriptions, found by themselves, with price increases, renewals and overlaps.
-- **Savings goals** that are set aside first.
-- **A bill calendar** and a forecast of what your accounts will hold.
-- **Net worth and spending** over time, by month and category.
-- **Alerts** by email, ntfy or webhook.
-- **Bank sync** through [SimpleFIN](https://bridge.simplefin.org), or CSV and OFX files from any bank.
-- **A login for each person**, and everyone sees everything.
+- **Two piles of money:** what is allocated until your next payday, and what is left to spend.
+- **Recurring payments:** Straightline finds rent, bills and subscriptions. It tells you about price increases, renewals and services that overlap.
+- **Savings goals:** Straightline sets this money aside first.
+- **Calendar and forecast:** when bills are due, and what your accounts will probably hold.
+- **Net worth and spending:** for each month and category.
+- **Alerts:** by email, ntfy or webhook.
+- **Bank sync:** through [SimpleFIN](https://bridge.simplefin.org), or CSV and OFX files from any bank.
+- **A login for each person:** all people in the household see everything.
 
-This is an early build, without a release yet.
+This is an early version. There is no release yet.
 
 ## Run it
 
-You need Docker with Compose. In a copy of this repository:
+You need Docker with Compose. Run this command in a copy of this repository:
 
 ```bash
 docker compose up -d --build
 ```
 
-Read the setup code from the log, open `http://YOUR-SERVER:8080` and create the first login:
+Read the setup code in the log:
 
 ```bash
 docker compose logs straightline
 ```
 
+Then open `http://YOUR-SERVER:8080`, enter the code and make the first login.
+
 ## Read more
 
-- [Install and update](docs/install.md): time zone, HTTPS, phones and settings
-- [Back up and restore](docs/backup.md)
-- [Using Straightline](docs/using.md)
+The [documentation](docs/README.md) is in this repository. You can also read and search it in the app, under **Docs**.
+
+- [Install and update](docs/guides/install-and-update.md): time zone, HTTPS, phones and settings
+- [Back up and restore](docs/guides/back-up-and-restore.md)
+- [How each part operates](docs/features/)
+- [What changed](docs/changelog/)
 - [Contributing](CONTRIBUTING.md)
 
 ## Privacy
 
-There is no telemetry. Straightline only contacts SimpleFIN, if you connect a bank, and the places you choose for alerts. The links and passwords for those are encrypted with a key that is kept apart from the database.
+Straightline sends no usage data. It connects only to SimpleFIN, if you connect a bank, and to the places that you select for alerts. It encrypts the links and passwords for those services. The key is not in the database.
 
 ## Third-party files
 
-`assets/htmx.min.js` is [htmx](https://htmx.org) (0BSD). The fonts are [Geist and Geist Mono](https://github.com/vercel/geist-font) (OFL 1.1, in `assets/fonts/OFL.txt`). The icons in `src/ui.rs` are from [Lucide](https://lucide.dev) (ISC).
+- `assets/htmx.min.js` is [htmx](https://htmx.org) (0BSD).
+- The fonts are [Geist and Geist Mono](https://github.com/vercel/geist-font) (OFL 1.1, in `assets/fonts/OFL.txt`).
+- The icons in `src/ui.rs` are from [Lucide](https://lucide.dev) (ISC).

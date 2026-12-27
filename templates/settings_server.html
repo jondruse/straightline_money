@@ -13,7 +13,7 @@
     {% if more_backups > 0 %}<p class="card-foot help">And {{ more_backups }} older.</p>{% endif %}
     {% if backups.is_empty() %}<p class="card-foot help">None yet.</p>{% endif %}
     <div class="card-foot foot-stack"><form method="post" action="/settings/backup"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn">Back up now</button></form>
-      <p class="help">They’re in <code>{{ backup_folder }}</code> on your server, so copy them to another machine too. <a href="https://github.com/jondruse/straightline_money/blob/main/docs/backup.md" target="_blank" rel="noopener noreferrer">How to copy and restore them</a></p></div>
+      <p class="help">They’re in <code>{{ backup_folder }}</code> on your server, so copy them to another machine too. <a href="/docs/guides/back-up-and-restore">How to copy and restore them</a></p></div>
   </section>
   <section class="card" aria-labelledby="set"><div class="card-head"><h2 id="set">Set on your server</h2><span class="help">These come from its settings file, and change after a restart.</span></div>
     <dl class="set-facts">

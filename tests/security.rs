@@ -66,6 +66,8 @@ async fn private_pages_need_a_login() {
         "/budget",
         "/goals",
         "/goals/new",
+        "/docs",
+        "/docs/overview",
         "/more",
         "/connect",
     ] {

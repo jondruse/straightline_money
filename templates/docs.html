@@ -1,0 +1,39 @@
+{% extends "app.html" %}
+{% import "_doc.html" as d %}
+{% block title %}{% if q.is_empty() %}Docs{% else %}{{ q }}, in the docs{% endif %}{% endblock %}
+{% block at_docs %} class="on" aria-current="page"{% endblock %}
+{% block tab_more %} aria-current="page"{% endblock %}
+{% block main %}
+<header class="page-head"><h1>Docs</h1><span>How Straightline works, how to do things, and what changed</span></header>
+<form class="filters" method="get" action="/docs" role="search" hx-get="/docs" hx-trigger="submit, input delay:200ms from:#q" hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-replace-url="true" hx-sync="this:replace">
+  <div class="search">{{ crate::ui::icon("search", 18, 2.0) }}<input class="in" id="q" name="q" type="search" value="{{ q }}" maxlength="100" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off"></div>
+  <noscript><button class="btn">Search</button></noscript>
+</form>
+<div id="results">
+{% if !q.is_empty() %}
+  <p class="help found" role="status">{% if hits.is_empty() %}No results{% else %}{{ crate::ui::counted(hits.len(), "result") }}{% endif %} for “{{ q }}”</p>
+  {% if hits.is_empty() %}
+  <section class="card padded nothing"><h2>Nothing matches</h2><p>Try another word, or fewer words.</p><div><a class="btn" href="/docs">Show all docs</a></div></section>
+  {% else %}
+  <section class="card" aria-label="Results">
+    {% for h in hits %}
+    <a class="row tall hit" href="{{ h.address() }}"><span class="row-words wrap"><span>{{ h.doc.title }}{% if let Some((_, heading)) = h.section %}<span class="hit-part"> › {{ heading }}</span>{% endif %}</span><small>{% for (is_match, words) in h.words %}{% if *is_match %}<mark>{{ words }}</mark>{% else %}{{ words }}{% endif %}{% endfor %}</small></span><span class="tag">{{ h.doc.kind.title() }}</span></a>
+    {% endfor %}
+  </section>
+  {% endif %}
+{% else %}
+  <div class="two">
+    <div class="column">
+      {% if let Some(o) = overview %}<section class="card" aria-label="Overview">{% call d::row(o) %}{% endcall %}</section>{% endif %}
+      <section class="card" aria-labelledby="features"><div class="card-head"><h2 id="features">How it works</h2></div>{% for one in features %}{% call d::row(one) %}{% endcall %}{% endfor %}</section>
+    </div>
+    <div class="column">
+      <section class="card" aria-labelledby="guides"><div class="card-head"><h2 id="guides">Guides</h2></div>{% for one in guides %}{% call d::row(one) %}{% endcall %}{% endfor %}</section>
+      <section class="card" aria-labelledby="changes"><div class="card-head side-by-side"><h2 id="changes">What changed</h2><a href="/docs/changelog">See all</a></div>{% for one in changes %}<a class="row" href="/docs/{{ one.path }}"><span class="row-words wrap"><span>{{ one.title }}</span>{% if let Some(day) = one.date %}<small>{{ day.strftime("%B %-d, %Y") }}</small>{% endif %}</span></a>{% endfor %}</section>
+      <section class="card" aria-labelledby="development"><div class="card-head"><h2 id="development">Development</h2></div>{% for one in development %}{% call d::row(one) %}{% endcall %}{% endfor %}
+        <a class="row tall" href="/docs/decisions"><span class="row-words wrap"><span>Decisions</span><small>{{ crate::ui::counted(decisions, "important choice") }}, and the reasons for them.</small></span>{{ crate::ui::icon("next", 18, 1.9) }}</a></section>
+    </div>
+  </div>
+{% endif %}
+</div>
+{% endblock %}

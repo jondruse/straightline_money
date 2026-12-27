@@ -1,0 +1,19 @@
+{% extends "app.html" %}
+{% block title %}{{ doc.title }}{% endblock %}
+{% block at_docs %} class="on"{% endblock %}
+{% block tab_more %} aria-current="page"{% endblock %}
+{% block main %}
+{% if doc.kind == Kind::Change || doc.kind == Kind::Decision %}<a class="back" href="/docs/{{ doc.kind.folder() }}">{{ crate::ui::icon("back", 16, 2.2) }}{{ doc.kind.title() }}</a>
+{% else %}<a class="back" href="/docs">{{ crate::ui::icon("back", 16, 2.2) }}Docs</a>{% endif %}
+<div class="doc-page">
+  <article class="card doc">
+    <header><h1>{{ doc.title }}</h1>{% if !doc.summary.is_empty() %}<p>{{ doc.summary }}</p>{% endif %}
+      {% if doc.date.is_some() || doc.status.is_some() %}<div class="doc-facts">{% if let Some(number) = doc.number() %}<span>Decision {{ number }}</span>{% endif %}{% if let Some(status) = doc.status %}<span class="badge {% if status == "accepted" %}good{% else %}info{% endif %} doc-status">{{ status }}</span>{% endif %}{% if let Some(day) = doc.date %}<span>{{ day.strftime("%B %-d, %Y") }}</span>{% endif %}</div>{% endif %}
+    </header>
+    {% if let Some(d) = newer %}<p class="note attention">{{ crate::ui::icon("alert", 18, 2.2) }}<span>A later decision replaced this one: <a href="/docs/{{ d.path }}">{{ d.title }}</a></span></p>{% endif %}
+    {% if let Some(d) = older %}<p class="note">{{ crate::ui::icon("history", 18, 1.9) }}<span>This replaced <a href="/docs/{{ d.path }}">{{ d.title }}</a></span></p>{% endif %}
+    <div class="prose">{{ doc.html|safe }}</div>
+  </article>
+  {% if headings.len() > 2 %}<nav class="doc-nav" aria-label="On this page"><h2>On this page</h2>{% for (id, words) in headings %}<a href="#{{ id }}">{{ words }}</a>{% endfor %}</nav>{% endif %}
+</div>
+{% endblock %}
