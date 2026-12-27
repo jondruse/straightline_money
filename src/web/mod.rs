@@ -107,7 +107,8 @@ type Result<T = Response> = std::result::Result<T, Failure>;
 
 pub fn router(app: Arc<App>) -> Router {
     let private = Router::new()
-        .route("/", get(pages::home))
+        .route("/", get(pages::first))
+        .route("/overview", get(pages::overview))
         .route("/household", get(household::page))
         .route(
             "/household/{id}/remove",
@@ -171,7 +172,11 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/calendar/link", post(calendar::renew))
         .route("/calendar/link/delete", post(calendar::turn_off))
         .route("/budget", get(plan::moved))
-        .route("/plan", get(plan::page).post(plan::choose))
+        .route("/plan", get(plan::page))
+        .route("/plan/saving", post(plan::choose_saving))
+        .route("/plan/goal/{id}", post(plan::choose_goal))
+        .route("/plan/card/{id}", post(plan::choose_extra))
+        .route("/plan/card/{id}/details", post(plan::save_details))
         .route("/goals", get(goals::page).post(goals::add))
         .route("/goals/new", get(goals::new_page))
         .route("/goals/{id}", get(goals::detail).post(goals::edit))

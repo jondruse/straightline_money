@@ -3,7 +3,7 @@ use axum::{
     Extension,
     extract::{Query, State},
     http::{HeaderMap, StatusCode},
-    response::{Html, IntoResponse, Response},
+    response::{Html, IntoResponse, Redirect, Response},
 };
 
 use jiff::civil::Date;
@@ -54,8 +54,8 @@ pub fn today() -> Date {
 }
 
 #[derive(Template)]
-#[template(path = "home.html")]
-struct Home {
+#[template(path = "overview.html")]
+struct Overview {
     shell: Shell,
     me: User,
     today: String,
@@ -80,7 +80,7 @@ struct Home {
     went_up: Option<Increase>,
 }
 
-impl Home {
+impl Overview {
     /// What is allocated and hasn't gone out yet.
     fn open(&self) -> Vec<&Allocated> {
         let all = self.now.allocated.iter();
@@ -104,7 +104,22 @@ pub struct Imported {
     skipped: usize,
 }
 
-pub async fn home(
+/// The first page after a login: the plan, or how to start if there is nothing to plan with.
+pub async fn first(
+    state: AppState,
+    me: Me,
+    token: Token,
+    headers: HeaderMap,
+    imported: Query<Imported>,
+    asked: Query<worth::Asked>,
+) -> Result {
+    if accounts::list(&state.db).await?.is_empty() {
+        return overview(state, me, token, headers, imported, asked).await;
+    }
+    Ok(Redirect::to("/plan").into_response())
+}
+
+pub async fn overview(
     State(app): AppState,
     Extension(me): Me,
     Extension(Csrf(csrf)): Token,
@@ -134,9 +149,9 @@ pub async fn home(
     let now = plan.now();
     let accounts = accounts::list(&app.db).await?;
     let uncounted = accounts.iter().filter(|a| a.balance.is_none());
-    render(Home {
+    render(Overview {
         uncounted: uncounted.map(|a| (a.id, a.name.clone())).collect(),
-        worth: worth::card(&app, &asked, "/").await?,
+        worth: worth::card(&app, &asked, "/overview").await?,
         spending: spending::card(&app).await?,
         went_up: increases.max_by_key(|i| i.day),
         recurring: recurring::cost(&items),

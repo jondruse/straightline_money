@@ -3,76 +3,387 @@
 use askama::Template;
 use axum::{
     Extension, Form,
-    extract::{Query, State},
+    extract::{Path, Query, State},
     http::HeaderMap,
-    response::{IntoResponse, Redirect},
+    response::{IntoResponse, Redirect, Response},
 };
-use jiff::{ToSpan, civil::Date};
+use jiff::civil::Date;
 use serde::Deserialize;
 
 use super::{
     App, AppState, Csrf, Result, Token,
-    chart::{self, Plot},
-    pages::{Shell, today},
+    pages::{self, Shell, today},
     render, render_with_problems, typed_amount,
 };
 use crate::{
+    cycles::days_between,
     money::{Currency, Money},
-    plan::{self, Choice, Period, Plan, When},
+    plan::{self, Allocated, Card, CardPlan, Fund, Pace, Payoff, Period, Plan, When},
+    sync, ui,
 };
 
-/// How far back the chart of what the cards owe goes.
-const CHART_MONTHS: i64 = 6;
+const PAGE: &str = "/plan";
+const AMOUNT: &str = "Enter an amount, such as 200.";
+/// What the plus and minus buttons change, in whole dollars, euros and so on.
+const STEP: i64 = 25;
+/// How many payments to show before the rest is only a sum.
+const INCOME_ROWS: usize = 3;
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
 pub struct Asked {
     /// The first day of a period.
     from: String,
+    /// The card whose details are open.
+    edit: String,
 }
 
-/// The form, as it was typed.
+/// An amount with its buttons, as it was sent.
 #[derive(Deserialize, Default)]
 #[serde(default)]
-pub struct Fields {
-    saving: String,
-    pay_down: String,
+pub struct Amount {
+    amount: String,
+    /// Which button it was: "less", "more", or neither.
+    step: String,
 }
 
-#[derive(Default)]
-struct Problems {
-    saving: Option<&'static str>,
-    pay_down: Option<&'static str>,
-}
-
-/// What the cards owe over time.
-struct Debt {
-    plot: Plot,
-    first: Date,
-    middle: Date,
-    now: Money,
-    /// Since the first day. Less is better.
-    change: Money,
-}
-
-impl Debt {
-    fn new(plan: &Plan, currency: Currency, today: Date) -> Option<Self> {
-        let days = plan.debt(today.saturating_sub(CHART_MONTHS.months()));
-        let (first, now) = (*days.first()?, days.last()?.1);
-        if days.len() < 2 {
-            return None;
-        }
-        let points: Vec<(String, i64)> = days
-            .iter()
-            .map(|(day, minor)| (format!("Owed on {}", day.strftime("%B %-d")), *minor))
-            .collect();
-        Some(Self {
-            plot: chart::plot(currency, &points, &[], points.len() - 1, true),
-            first: first.0,
-            middle: days[days.len() / 2].0,
-            now: Money::new(now, currency),
-            change: Money::new(now.saturating_sub(first.1), currency),
+impl Amount {
+    /// The new amount. Nothing if the field is empty.
+    fn read(&self, currency: Currency, most: i64) -> std::result::Result<Option<i64>, ()> {
+        let typed = match self.amount.trim() {
+            "" => None,
+            text => Some(typed_amount(text, currency).ok_or(())?.minor),
+        };
+        let step = STEP * 10_i64.pow(currency.decimals());
+        let before = typed.unwrap_or(0);
+        Ok(match self.step.as_str() {
+            "less" => Some((before - step).max(0)),
+            // A person can type more than there is, but the button stops there.
+            "more" => Some((before + step).min(most.max(before))),
+            _ => typed,
         })
+    }
+}
+
+/// The details of a card, as they were typed.
+#[derive(Clone, Deserialize, Default)]
+#[serde(default)]
+pub struct Details {
+    minimum: String,
+    due_day: String,
+    rate: String,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Problems {
+    minimum: Option<&'static str>,
+    due_day: Option<&'static str>,
+    rate: Option<&'static str>,
+}
+
+impl Details {
+    fn of(card: &Card, currency: Currency) -> Self {
+        let plan = &card.plan;
+        let minimum = plan.minimum.map(|m| ui::plain(Money::new(m, currency)));
+        Self {
+            minimum: minimum.unwrap_or_default(),
+            due_day: plan.due_day.map(|d| d.to_string()).unwrap_or_default(),
+            rate: plan.rate.map(rate_words).unwrap_or_default(),
+        }
+    }
+
+    fn read(&self, extra: i64, currency: Currency) -> std::result::Result<CardPlan, Problems> {
+        /// Nothing in an empty field, or what is wrong with it.
+        fn read<T>(
+            text: &str,
+            words: &'static str,
+            parse: impl Fn(&str) -> Option<T>,
+        ) -> (Option<T>, Option<&'static str>) {
+            match text.trim() {
+                "" => (None, None),
+                text => match parse(text) {
+                    Some(value) => (Some(value), None),
+                    None => (None, Some(words)),
+                },
+            }
+        }
+        let (minimum, no_minimum) = read(&self.minimum, "Enter an amount, such as 40.", |text| {
+            typed_amount(text, currency).map(|m| m.minor)
+        });
+        let (due_day, no_due_day) = read(&self.due_day, "Enter a day from 1 to 31.", |text| {
+            text.parse().ok().filter(|day| (1..=31).contains(day))
+        });
+        let (rate, no_rate) = read(&self.rate, "Enter a rate, such as 24.99.", |text| {
+            // Two decimals, like dollars.
+            let text = text.trim_end_matches('%').trim();
+            let rate = Money::parse(text, Currency::USD).ok()?.minor;
+            (0..=9_999).contains(&rate).then_some(rate)
+        });
+        let problems = Problems {
+            minimum: no_minimum,
+            due_day: no_due_day,
+            rate: no_rate,
+        };
+        if no_minimum.or(no_due_day).or(no_rate).is_some() {
+            return Err(problems);
+        }
+        Ok(CardPlan {
+            extra,
+            minimum,
+            due_day,
+            rate,
+        })
+    }
+}
+
+/// "24.99"
+fn rate_words(rate: i64) -> String {
+    format!("{}.{:02}", rate / 100, rate % 100)
+}
+
+/// "Dec 23", with the year if it's most of a year away.
+fn near(day: Date, today: Date) -> String {
+    let is_far = days_between(today, day).abs() > 300;
+    day.strftime(if is_far { "%b %-d, %Y" } else { "%b %-d" })
+        .to_string()
+}
+
+/// An amount that people can change.
+struct Stepper {
+    /// Of the field, and of the thing it belongs to.
+    id: String,
+    action: String,
+    label: &'static str,
+    text: String,
+    /// The most that the plus button goes to.
+    most: String,
+    has_dollars: bool,
+    code: Currency,
+    problem: Option<&'static str>,
+}
+
+impl Stepper {
+    fn new(id: String, label: &'static str, now: &Period, minor: i64, most: i64) -> Self {
+        let plain = |minor: i64| {
+            let text = ui::plain(now.money(minor));
+            let zeros = format!(".{}", "0".repeat(now.currency.decimals() as usize));
+            text.strip_suffix(&zeros).map(str::to_owned).unwrap_or(text)
+        };
+        Self {
+            action: format!("{PAGE}/{}", id.replace('-', "/")),
+            id,
+            label,
+            text: plain(minor),
+            most: plain(most.max(0)),
+            has_dollars: now.currency == Currency::USD,
+            code: now.currency,
+            problem: None,
+        }
+    }
+
+    /// Puts back what a person typed, with what is wrong with it.
+    fn or_typed(mut self, typed: Option<&Typed>) -> Self {
+        if let Some(Typed::Amount { id, text }) = typed
+            && *id == self.id
+        {
+            self.text = text.clone();
+            self.problem = Some(AMOUNT);
+        }
+        self
+    }
+}
+
+/// What couldn't be read.
+enum Typed {
+    Amount { id: String, text: String },
+    Details(i64, Details, Problems),
+}
+
+struct CardView {
+    id: i64,
+    name: String,
+    balance: Option<Money>,
+    /// How the balance changed, and whether that's good.
+    trend: Option<(String, bool)>,
+    rate: Option<String>,
+    bought: Money,
+    minimum: Option<Money>,
+    minimum_words: String,
+    counts_minimum: bool,
+    /// Nothing if there is no older balance to pay down.
+    extra: Option<Stepper>,
+    planned_extra: Money,
+    pace: Option<String>,
+    send: Money,
+    send_label: String,
+    send_notes: Vec<String>,
+    /// Its details, if they are open.
+    details: Option<(Details, Problems)>,
+}
+
+impl CardView {
+    fn new(card: &Card, now: &Period, today: Date, edit: &str, typed: Option<&Typed>) -> Self {
+        let trend = card.trend.map(|(day, more)| {
+            let size = ui::whole(now.money(more.saturating_abs()));
+            let since = near(day, today);
+            let words = match more {
+                0 => format!("Same as {since}"),
+                ..0 => format!("Down {size} since {since}"),
+                _ => format!("Up {size} since {since}"),
+            };
+            (words, more <= 0)
+        });
+        let day = |day: Date| near(day, today);
+        let counts_minimum = card.minimum() > 0;
+        let minimum_words = match (card.plan.minimum, card.due) {
+            (None, _) => "Not held back until you add it".into(),
+            _ if !card.has_older() => "Nothing owed from before".into(),
+            (_, None) => "Not held back until you add its due day".into(),
+            (_, Some(due)) if card.is_due_now => format!("Due {}", day(due)),
+            (_, Some(due)) => format!("Due {}, so it waits for the next plan", day(due)),
+        };
+        let pace = match card.payoff(now.start, now.every()) {
+            _ if !card.has_older() => None,
+            Some(Payoff::Now) => Some("Clears the older balance".into()),
+            Some(Payoff::Around(done)) => Some(format!("Paid off around {}", day(done))),
+            Some(Payoff::Far) => Some("Over 3 years to pay off".into()),
+            None if card.plan.rate.is_none() => Some("Add the rate for a payoff date".into()),
+            None => Some("On top of the minimum".into()),
+        };
+        let owes_minimum = counts_minimum && card.paid < card.minimum();
+        let due = card.due.filter(|_| owes_minimum);
+        let before = if now.by_pay {
+            "payday"
+        } else {
+            "the month ends"
+        };
+        let send_label = match due {
+            _ if card.to_send() == 0 && card.paid > 0 => "Nothing more to send".into(),
+            _ if card.to_send() == 0 => "Nothing to send yet".into(),
+            Some(due) if due < today => "Send now".into(),
+            Some(due) => format!("Send by {}", day(due)),
+            None => format!("Send before {before}"),
+        };
+        let mut send_notes = Vec::new();
+        if let Some(due) = due.filter(|due| *due < today) {
+            send_notes.push(format!("The minimum was due {}.", day(due)));
+        }
+        if card.to_send() > 0 && card.paid > 0 {
+            let paid = now.money(card.paid);
+            send_notes.push(format!("Without the {paid} that you already paid"));
+        } else if card.to_send() > 0 && card.bought > 0 {
+            send_notes.push("Includes new spending".into());
+        }
+        if card.paid_ahead() > 0 {
+            send_notes.push(format!(
+                "You already paid {} more than the plan. If that came out of this income, add it to the additional payment.",
+                now.money(card.paid_ahead())
+            ));
+        }
+        let details = match typed {
+            Some(Typed::Details(id, fields, problems)) if *id == card.id => {
+                Some((fields.clone(), *problems))
+            }
+            _ => (edit == card.id.to_string())
+                .then(|| (Details::of(card, now.currency), Problems::default())),
+        };
+        let most = card.extra().saturating_add(now.left().max(0));
+        let extra = Stepper::new(
+            format!("card-{}", card.id),
+            "Additional payment",
+            now,
+            card.extra(),
+            most.min(card.most_extra()),
+        );
+        Self {
+            id: card.id,
+            name: card.name.clone(),
+            balance: card.owed.map(|minor| now.money(minor)),
+            trend,
+            rate: card.plan.rate.map(rate_words),
+            bought: now.money(card.bought),
+            minimum: card.plan.minimum.map(|minor| now.money(minor)),
+            minimum_words,
+            counts_minimum,
+            extra: card.has_older().then(|| extra.or_typed(typed)),
+            planned_extra: now.money(card.extra()),
+            pace,
+            send: now.money(card.to_send()),
+            send_label,
+            send_notes,
+            details,
+        }
+    }
+}
+
+struct FundView {
+    id: i64,
+    name: String,
+    /// "$1,900 of $5,600 by Jun 30"
+    progress: String,
+    percent: i64,
+    moves: Vec<Allocated>,
+    /// Nothing if regular transfers fill it.
+    amount: Option<Stepper>,
+    planned: Money,
+    pace: String,
+    is_good: bool,
+    is_bad: bool,
+}
+
+impl FundView {
+    fn new(fund: &Fund, now: &Period, today: Date, typed: Option<&Typed>) -> Self {
+        let goal = &fund.goal;
+        let whole = |minor: i64| ui::whole(goal.money(minor));
+        let day = |day: Date| near(day, today);
+        let by = goal.by_day.map(|by| format!(" by {}", day(by)));
+        let pace = fund.pace(now.start, now.every());
+        let each = if now.by_pay { "payday" } else { "month" };
+        let words = match pace {
+            Pace::Reached => "You did it".into(),
+            Pace::Nothing if fund.is_covered => "Its transfer isn’t due in this plan".into(),
+            Pace::Nothing => "Nothing planned for this goal".into(),
+            Pace::Full(Some(full)) => format!("Full around {} at this pace", day(full)),
+            Pace::Full(None) => "Over 50 years at this pace".into(),
+            Pace::OnTrack(full) => format!("On track, full around {}", day(full)),
+            Pace::Behind(minor, by) => {
+                // Whole amounts are easier to plan with, and rounding up still gets there.
+                let unit = 10_i64.pow(now.currency.decimals());
+                let needed = (minor.saturating_add(unit - 1) / unit).saturating_mul(unit);
+                format!(
+                    "Behind. {} each {each} gets there by {}",
+                    whole(needed),
+                    day(by)
+                )
+            }
+            Pace::Late => "Its date has passed".into(),
+        };
+        let most = fund.planned().saturating_add(now.left().max(0));
+        let to_go = goal.remaining().saturating_add(fund.moved().max(0));
+        let amount = Stepper::new(
+            format!("goal-{}", goal.id),
+            "This paycheck",
+            now,
+            fund.planned(),
+            most.min(to_go),
+        );
+        Self {
+            id: goal.id,
+            name: goal.name.clone(),
+            progress: format!(
+                "{} of {}{}",
+                whole(goal.saved),
+                whole(goal.target),
+                by.unwrap_or_default()
+            ),
+            percent: goal.percent(),
+            moves: fund.moves.clone(),
+            amount: (!fund.is_covered).then(|| amount.or_typed(typed)),
+            planned: now.money(fund.cost()),
+            pace: words,
+            is_good: matches!(pace, Pace::Reached | Pace::OnTrack(_)),
+            is_bad: matches!(pace, Pace::Behind(..) | Pace::Late),
+        }
     }
 }
 
@@ -80,19 +391,74 @@ impl Debt {
 #[template(path = "plan.html")]
 struct Page {
     shell: Shell,
+    needs_someone: bool,
     today: Date,
     now: Period,
     before: Option<Date>,
     after: Option<Date>,
     old: Option<Date>,
-    debt: Option<Debt>,
-    fields: Fields,
-    problems: Problems,
+    cards: Vec<CardView>,
+    funds: Vec<FundView>,
+    /// What to save in all, if there are no goals.
+    saving: Option<Stepper>,
 }
 
 impl Page {
     fn is_now(&self) -> bool {
         self.after.is_none()
+    }
+
+    /// The days with something to pay. For an earlier plan, the days when it was paid.
+    fn bill_days(&self) -> Vec<(String, Vec<&Allocated>)> {
+        let mut days: Vec<(String, Vec<&Allocated>)> = Vec::new();
+        for bill in &self.now.allocated {
+            if self.is_now() && bill.is_paid() {
+                continue;
+            }
+            let label = match bill.when {
+                When::Late => format!("Expected {}", bill.day.strftime("%b %-d")),
+                _ if bill.day == self.today => "Today".into(),
+                _ => bill.day.strftime("%a, %b %-d").to_string(),
+            };
+            match days.last_mut() {
+                Some((last, bills)) if *last == label => bills.push(bill),
+                _ => days.push((label, vec![bill])),
+            }
+        }
+        days
+    }
+
+    /// The newest payments, and how much the others add up to.
+    fn income(&self) -> (Vec<(Date, String, i64)>, usize, i64) {
+        let mut all = self.now.income.clone();
+        all.sort_by_key(|(day, ..)| std::cmp::Reverse(*day));
+        let rest = all.split_off(all.len().min(INCOME_ROWS));
+        let sum = rest.iter().map(|(.., minor)| *minor);
+        (all, rest.len(), sum.fold(0, i64::saturating_add))
+    }
+
+    /// "Everyday Checking", or "3 accounts"
+    fn account_words(&self) -> String {
+        match self.now.accounts.as_slice() {
+            [(_, name)] => name.clone(),
+            all => ui::counted(all.len(), "account"),
+        }
+    }
+
+    /// What was in the accounts before, if it's still there.
+    fn kept(&self) -> Option<Money> {
+        let before = self.now.held_before.filter(|minor| *minor > 0)?;
+        (self.now.held? >= before).then(|| self.now.money(before))
+    }
+
+    /// "in 10 days"
+    fn next_pay_words(&self, day: &Date) -> String {
+        match days_between(self.today, *day) {
+            ..0 => "expected by now".into(),
+            0 => "today".into(),
+            1 => "tomorrow".into(),
+            days => format!("in {days} days"),
+        }
     }
 }
 
@@ -100,33 +466,37 @@ async fn show(
     app: &App,
     headers: &HeaderMap,
     csrf: String,
-    from: Option<Date>,
-    typed: Option<(Fields, Problems)>,
+    asked: &Asked,
+    typed: Option<Typed>,
 ) -> Result {
     let today = today();
     let plan = Plan::load(&app.db, today).await?;
-    let (now, before, after) = plan.from(from);
-    let has_problems = typed.is_some();
-    let (fields, problems) = typed.unwrap_or_else(|| {
-        let plain = |minor: i64| crate::ui::plain(now.money(minor));
-        let fields = Fields {
-            saving: plain(now.saving().max(0)),
-            pay_down: plain(now.pay_down()),
-        };
-        (fields, Problems::default())
-    });
+    let (now, before, after) = plan.from(asked.from.parse().ok());
+    let connections = sync::statuses(&app.db).await?;
+    let typed_ref = typed.as_ref();
+    let cards = now.cards.iter();
+    let funds = now.funds.iter();
+    let saving = now.saving().max(0);
+    let most = saving.saturating_add(now.left().max(0));
     let page = Page {
         shell: Shell::load(app, headers, csrf).await?,
+        needs_someone: connections.iter().any(sync::Status::needs_someone),
         today,
-        debt: Debt::new(&plan, now.currency, today).filter(|_| after.is_none()),
+        cards: cards
+            .map(|c| CardView::new(c, &now, today, &asked.edit, typed_ref))
+            .collect(),
+        funds: funds
+            .map(|f| FundView::new(f, &now, today, typed_ref))
+            .collect(),
+        saving: now.funds.is_empty().then(|| {
+            Stepper::new("saving".into(), "This paycheck", &now, saving, most).or_typed(typed_ref)
+        }),
         now,
         before,
         after,
         old: plan.old(),
-        fields,
-        problems,
     };
-    if has_problems {
+    if typed.is_some() {
         render_with_problems(page)
     } else {
         render(page)
@@ -139,40 +509,116 @@ pub async fn page(
     headers: HeaderMap,
     Query(asked): Query<Asked>,
 ) -> Result {
-    show(&app, &headers, csrf, asked.from.parse().ok(), None).await
+    show(&app, &headers, csrf, &asked, None).await
 }
 
-pub async fn choose(
+/// Back to the part of the page that changed.
+fn back_to(id: &str) -> Response {
+    Redirect::to(&format!("{PAGE}#{id}")).into_response()
+}
+
+fn typed_amount_again(id: String, fields: Amount) -> Option<Typed> {
+    Some(Typed::Amount {
+        id,
+        text: fields.amount,
+    })
+}
+
+/// How much to save in all.
+pub async fn choose_saving(
     State(app): AppState,
     Extension(Csrf(csrf)): Token,
     headers: HeaderMap,
-    Form(fields): Form<Fields>,
+    Form(fields): Form<Amount>,
 ) -> Result {
-    const WORDS: &str = "Enter an amount, such as 200.";
     let now = Plan::load(&app.db, today()).await?.now();
-    let read = |text: &str| match text.trim() {
-        "" => Some(None),
-        text => typed_amount(text, now.currency).map(|m| Some(m.minor)),
+    let most = now.saving().saturating_add(now.left().max(0));
+    let Ok(minor) = fields.read(now.currency, most) else {
+        let typed = typed_amount_again("saving".into(), fields);
+        return show(&app, &headers, csrf, &Asked::default(), typed).await;
     };
-    let (saving, pay_down) = (read(&fields.saving), read(&fields.pay_down));
-    let (Some(saving), Some(pay_down)) = (saving, pay_down) else {
-        let problems = Problems {
-            saving: saving.is_none().then_some(WORDS),
-            pay_down: pay_down.is_none().then_some(WORDS),
-        };
-        return show(&app, &headers, csrf, None, Some((fields, problems))).await;
+    // The usual amount stays the usual one, so it follows new transfers.
+    let is_usual = now.chosen_saving.is_none() && minor == Some(now.saving().max(0));
+    let minor = minor.filter(|_| !is_usual);
+    plan::choose_saving(&app.db, now.start, now.currency, minor).await?;
+    Ok(back_to("saving"))
+}
+
+/// How much to save for a goal.
+pub async fn choose_goal(
+    State(app): AppState,
+    Extension(Csrf(csrf)): Token,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Form(fields): Form<Amount>,
+) -> Result {
+    let now = Plan::load(&app.db, today()).await?.now();
+    let Some(fund) = now.funds.iter().find(|f| f.goal.id == id) else {
+        return Ok(pages::not_found().await);
     };
-    // The usual amount stays the usual one, so it follows new transfers and goals.
-    let is_usual = now.choice.saving.is_none() && saving == Some(now.saving().max(0));
-    let choice = Choice {
-        saving: saving.filter(|_| !is_usual),
-        pay_down: pay_down.unwrap_or(0),
+    let place = format!("goal-{id}");
+    let most = fund.planned().saturating_add(now.left().max(0));
+    let to_go = fund.goal.remaining().saturating_add(fund.moved().max(0));
+    let Ok(minor) = fields.read(now.currency, most.min(to_go)) else {
+        let typed = typed_amount_again(place, fields);
+        return show(&app, &headers, csrf, &Asked::default(), typed).await;
     };
-    plan::choose(&app.db, now.start, now.currency, choice).await?;
-    Ok(Redirect::to("/plan").into_response())
+    let minor = minor.filter(|minor| !fund.is_usual(*minor));
+    plan::choose_goal(&app.db, now.start, id, minor).await?;
+    Ok(back_to(&place))
+}
+
+/// How much to pay on top of the minimum.
+pub async fn choose_extra(
+    State(app): AppState,
+    Extension(Csrf(csrf)): Token,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Form(fields): Form<Amount>,
+) -> Result {
+    let now = Plan::load(&app.db, today()).await?.now();
+    let Some(card) = now.cards.iter().find(|c| c.id == id) else {
+        return Ok(pages::not_found().await);
+    };
+    let place = format!("card-{id}");
+    let most = card.extra().saturating_add(now.left().max(0));
+    let Ok(minor) = fields.read(now.currency, most.min(card.most_extra())) else {
+        let typed = typed_amount_again(place, fields);
+        return show(&app, &headers, csrf, &Asked::default(), typed).await;
+    };
+    let plan = CardPlan {
+        extra: minor.unwrap_or(0),
+        ..card.plan
+    };
+    plan::choose_card(&app.db, now.start, id, plan).await?;
+    Ok(back_to(&place))
+}
+
+/// What a card's statement says.
+pub async fn save_details(
+    State(app): AppState,
+    Extension(Csrf(csrf)): Token,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Form(fields): Form<Details>,
+) -> Result {
+    let now = Plan::load(&app.db, today()).await?.now();
+    let Some(card) = now.cards.iter().find(|c| c.id == id) else {
+        return Ok(pages::not_found().await);
+    };
+    match fields.read(card.plan.extra, now.currency) {
+        Ok(plan) => {
+            plan::choose_card(&app.db, now.start, id, plan).await?;
+            Ok(back_to(&format!("card-{id}")))
+        }
+        Err(problems) => {
+            let typed = Some(Typed::Details(id, fields, problems));
+            show(&app, &headers, csrf, &Asked::default(), typed).await
+        }
+    }
 }
 
 /// Where this page was before.
 pub async fn moved() -> Redirect {
-    Redirect::permanent("/plan")
+    Redirect::permanent(PAGE)
 }

@@ -646,6 +646,12 @@ pub async fn merge(db: &SqlitePool, synced: i64, into: i64) -> Result<bool> {
     .bind(synced)
     .execute(&mut *tx)
     .await?;
+    // What is planned for the one that stays comes first.
+    sqlx::query("UPDATE OR IGNORE card_plans SET account_id = ? WHERE account_id = ?")
+        .bind(into)
+        .bind(synced)
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("UPDATE recurring_payees SET account_id = ? WHERE account_id = ?")
         .bind(into)
         .bind(synced)

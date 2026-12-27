@@ -53,7 +53,7 @@ async fn a_csv_file_can_be_imported_twice() {
     assert_eq!(number(db, "SELECT COUNT(*) FROM accounts").await, 0);
 
     let done = answer(&mut jon, &path, &NEW).await;
-    assert_eq!(done.location(), "/?added=4&skipped=0");
+    assert_eq!(done.location(), "/overview?added=4&skipped=0");
     let home = jon.get(done.location()).await;
     assert!(home.body.contains("4 transactions added."));
     assert!(home.body.contains("Everyday Checking"));
@@ -75,7 +75,7 @@ async fn a_csv_file_can_be_imported_twice() {
             .contains(r#"<option value="1" selected>Everyday Checking"#)
     );
     let done = answer(&mut jon, &path, &[("account0", "1"), ("go", "yes")]).await;
-    assert_eq!(done.location(), "/?added=1&skipped=4");
+    assert_eq!(done.location(), "/overview?added=1&skipped=4");
     assert_eq!(number(db, "SELECT COUNT(*) FROM transactions").await, 5);
 }
 
@@ -170,7 +170,7 @@ async fn an_ofx_file_with_two_accounts_brings_balances() {
         ("kind1", "savings"),
         ("go", "yes"),
     ];
-    for expected in ["/?added=1&skipped=1", "/?added=0&skipped=2"] {
+    for expected in ["/overview?added=1&skipped=1", "/overview?added=0&skipped=2"] {
         let path = jon.upload("download.qfx", file.as_bytes()).await;
         let path = path.location().to_owned();
         let page = jon.get(&path).await;
@@ -182,7 +182,7 @@ async fn an_ofx_file_with_two_accounts_brings_balances() {
         }
         assert_eq!(answer(&mut jon, &path, &fields).await.location(), expected);
     }
-    let home = jon.get("/").await;
+    let home = jon.get("/overview").await;
     assert!(home.body.contains("$9,270.04") && home.body.contains("$11,200.00"));
     assert_eq!(number(db, "SELECT COUNT(*) FROM transactions").await, 5);
 }

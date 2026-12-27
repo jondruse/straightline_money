@@ -18,7 +18,7 @@ An account without a balance does not count in your net worth. The app shows whi
 
 ## Net worth
 
-Net worth is the value of all that you own, minus all that you owe. The **Net worth** page shows it for each month. **Home** shows a chart that you can set to different periods.
+Net worth is the value of all that you own, minus all that you owe. The **Net worth** page shows it for each month. **Overview** shows a chart that you can set to different periods.
 
 Straightline does not know the balance of each day. It calculates the days between two known balances from the transactions. For loans, mortgages and property, it uses the last known balance.
 

@@ -1,67 +1,93 @@
 ---
 title: Plan until payday
 summary: How Straightline divides your income into bills, savings, card payments and money that is safe to spend.
-keywords: budget, two piles, allocated, left to spend, safe to spend, payday, paycheck, income, home, credit card, debt, pay down
+keywords: budget, two piles, allocated, bills, minimum payment, additional payment, interest rate, due day, overview, left to spend, safe to spend, payday, paycheck, income, home, credit card, debt, pay down
 ---
 
 A plan starts on each payday and ends on the day before the next payday. It divides your income into four amounts:
 
-- **Allocated:** recurring payments before the next payday.
-- **Saving:** money that you put away.
+- **Bills & Recurring:** recurring payments before the next payday.
+- **Savings:** money that you put away.
 - **Card pay-down:** money that decreases the older balance of your cards.
 - **Safe to spend:** the remaining money. You can use it for all other purchases.
 
-**Home** shows the amount that is safe to spend, and how Straightline calculated it. **Plan** shows all the details, and the plans before this one. The plan operates correctly if you do not give categories to your transactions.
+**Plan** is the first page after you log in. It shows your balance and your income first. Then it subtracts each group, and shows how much is left after it. **Overview** shows a summary of the plan together with your other data. The plan operates correctly if you do not give categories to your transactions.
 
 ## Change the plan
 
-1. Open **Plan**.
-2. Type the amount that you want to save.
-3. Type the amount that you want to pay down on your cards.
-4. Click **Update plan**.
+You can change these amounts on the **Plan** page:
 
-Below each field, the page shows the largest amount that you can select. The two amounts stay the same for the next plans until you change them.
+- The additional payment for each card.
+- The amount for each goal, if a regular transfer does not fill it.
+- The full amount to save, if you have no goals.
 
-If you do not type an amount to save, Straightline uses your regular transfers and your goals. The amount to pay down starts at zero.
+Type an amount, or use the buttons to change it by 25. Straightline saves it immediately. The **+** button stops when no more money is safe to spend, or when the card or the goal needs no more. You can type a larger amount.
+
+Your amounts stay the same for the next plans until you change them. To go back to the usual amount, make the field empty.
 
 ## How the amount is calculated
 
 1. Start with the income that arrived since the last payday.
-2. Subtract the allocated payments until the next payday.
-3. Subtract the amount to save.
-4. Subtract the amount to pay down.
+2. Subtract the recurring payments until the next payday.
+3. Subtract the card pay-down.
+4. Subtract the savings.
 5. Subtract the purchases since the last payday.
 
 The result is the amount that is safe to spend. If your checking accounts do not have sufficient money, Straightline decreases the amount. Refer to [The check against your balance](#the-check-against-your-balance).
 
-## Allocated
+## Bills & Recurring
 
-[Recurring payments](recurring-payments.md) from each account and card are allocated. Some amounts are different each time. For these, Straightline uses the average of the last four charges.
+This group contains the [recurring payments](recurring-payments.md) from each account and card. The page shows the days that have a payment that is not paid yet. Scroll to the side to see more days. An earlier plan shows the payments that were paid.
 
-## Saving
-
-These items are savings:
-
-- Regular transfers to a savings account.
-- Transfers that have “savings” in their name, also if Straightline does not know the other account.
-- A daily share for each [goal](savings-goals.md) that has a date. If the account of a goal gets a regular transfer, only the transfer counts.
-
-If you move more than you planned, the plan uses the amount that you moved.
+Some amounts are different each time. For these, Straightline uses the average of the last four charges.
 
 ## Credit cards
 
-A purchase on a card counts on the day of the purchase. The payment for this purchase does not count again.
+Each card has its own section. The amounts are:
 
-The amount to pay down is different. It decreases the balance that you had before the last payday. Thus, the plan tells you to pay two amounts together:
+- **Balance:** what you owe now, and how it changed in the last three months. You can enter it on the page of the account.
+- **New spending:** your purchases with the card since the last payday, minus refunds.
+- **Minimum payment:** what the card company tells you to pay each month.
+- **Additional payment:** what you want to pay in addition to the minimum. It starts at zero.
 
-- Your purchases with the cards since the last payday.
-- The amount to pay down.
+### New spending
 
-For example, you buy things for $300 with a card, and you want to pay down $250. If you pay $550, you owe $250 less than before.
+A purchase on a card counts on the day of the purchase. The payment for this purchase does not count again. Thus, the amount to send to a card contains the new spending, but the amount that is safe to spend does not decrease again.
 
-If you pay more than the plan tells you, the page shows the difference. Straightline does not subtract it from the amount that is safe to spend. If you want to include it, add it to the amount to pay down.
+For example, you buy things for $300 with a card. The minimum payment is $40, and the additional payment is $210. If you send $550, you owe $250 less than before.
 
-The page also shows the balance of each card, and how the total changed in the last six months. For this, Straightline must know the balance. You can enter it on the page of the account.
+### Minimum payment
+
+Banks usually do not send the minimum payment, the due day and the interest rate. Click the pencil on the card, and copy them from your statement.
+
+The minimum payment counts only if it is due before the next payday. If it is due later, the next plan includes it. If a month does not have the due day, Straightline uses the last day of that month.
+
+The minimum and the additional payment are never more than the balance that you had before the last payday.
+
+### The date when a balance is paid
+
+If Straightline knows the balance and the interest rate, it estimates when the older balance is zero. The estimate assumes these things:
+
+- You make the same payments in each plan.
+- You also pay for all new spending.
+
+### If you pay more
+
+If you send more than the plan tells you, the page shows the difference. Straightline does not subtract it from the amount that is safe to spend. If the money came from this income, add it to the additional payment.
+
+## Savings
+
+These items are savings:
+
+- Transfers to a savings account that Straightline knows.
+- Transfers that have “savings” in their name, also if Straightline does not know the other account.
+- The amounts for your [goals](savings-goals.md).
+
+A goal with a date gets the amount that it needs to be on time. If you type an amount, the plan uses your amount. A goal without a date gets nothing until you type an amount. If the account of a goal gets a regular transfer, only the transfers count.
+
+For each goal, the page estimates when it is full. If it will be late, the page shows how much to save on each payday.
+
+If you move more than you planned, the plan uses the amount that you moved.
 
 ## Purchases
 
@@ -81,7 +107,7 @@ Income is money that arrives in your checking accounts. If you have no checking 
 
 Straightline compares the plan with the balance of your checking accounts. First, it subtracts these amounts from the balance:
 
-- Allocated payments that are not paid yet.
+- Recurring payments that are not paid yet.
 - Savings that you did not move yet.
 - Money that must go to your cards.
 
@@ -90,5 +116,7 @@ If the result is less than the plan has, Straightline uses the smaller amount. *
 ## Related
 
 - Decision: [Plan four amounts until payday](../decisions/0011-plan-until-payday.md)
+- Decision: [Plan is the first page, and each card has its own payment](../decisions/0012-plan-first-with-card-payments.md)
 - Decision: [Count loan payments as spending](../decisions/0008-transfers-and-loan-payments.md)
+- Changelog: [A new Plan page](../changelog/2026-12-27-new-plan-page.md)
 - Changelog: [A plan until the next payday](../changelog/2026-12-27-plan-until-payday.md)

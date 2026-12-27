@@ -33,7 +33,7 @@ const RANGES: [(&str, &str); 4] = [("1m", "1M"), ("3m", "3M"), ("1y", "1Y"), ("a
 /// The least that "All" shows.
 const LEAST_DAYS: i64 = 30;
 
-/// The chart, on its own page and on Home.
+/// The chart, on its own page and on the overview.
 pub struct Card {
     pub plot: Plot,
     pub now: Money,

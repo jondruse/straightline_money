@@ -1,86 +1,120 @@
 {% extends "app.html" %}
 {% import "_allocated.html" as al %}
-{% import "_chart.html" as chart %}
 {% import "_field.html" as f %}
+{% import "_stepper.html" as st %}
 {% block title %}Plan{% endblock %}
 {% block at_plan %} class="on" aria-current="page"{% endblock %}
 {% block tab_plan %} aria-current="page"{% endblock %}
 {% block main %}
-<header class="page-head with-action"><div><h1>{% if !is_now() %}Earlier plan{% else if now.by_pay %}Plan until payday{% else %}Plan for this month{% endif %}</h1><span>{{ now.start.strftime("%B %-d") }} to {{ now.end.strftime("%B %-d, %Y") }}</span></div>
+{% if needs_someone %}<a class="note attention" href="/accounts">{{ crate::ui::icon("alert", 18, 2.2) }}<span>A bank connection needs you</span><b>See what to do</b></a>{% endif %}
+<header class="page-head with-action"><div><h1>{% if !is_now() %}Earlier plan{% else if now.by_pay %}Plan until payday{% else %}Plan for this month{% endif %}</h1><span>{{ now.start.strftime("%B %-d") }} to {{ now.end.strftime("%B %-d") }}{% if !is_now() %}, {{ now.end.year() }}{% endif %}</span></div>
   <div class="actions">{% if let Some(day) = before %}<a class="btn" href="/plan?from={{ day }}">Earlier</a>{% endif %}{% if let Some(day) = after %}<a class="btn" href="/plan?from={{ day }}">Later</a>{% endif %}</div></header>
-<div class="two number-first">
-  <div class="column">
-    {% if is_now() %}
-    <form class="card padded" method="post" action="/plan" aria-labelledby="choose">
-      <input type="hidden" name="csrf" value="{{ shell.csrf }}">
-      <h2 id="choose">What to save and pay down</h2>
-      <div class="pair">
-        <div class="with-help">{% call f::text("saving", "Save", fields.saving, "text", problems.saving) %}{% endcall %}
-          <span class="help">{% if now.choice.saving.is_none() && now.saving() > 0 %}From your regular transfers and goals. {% endif %}You can save up to {{ crate::ui::whole(now.money(now.most_saving())) }}.</span></div>
-        <div class="with-help">{% call f::text("pay_down", "Pay down cards", fields.pay_down, "text", problems.pay_down) %}{% endcall %}
-          <span class="help">{% if now.cards.is_empty() %}Add a credit card to use this.{% else %}On top of what you buy with them now. You can pay down up to {{ crate::ui::whole(now.money(now.most_pay_down())) }}.{% endif %}</span></div>
-      </div>
-      <div class="footer"><span class="help">These stay the same for the next paydays until you change them.</span><button class="btn pri mid">Update plan</button></div>
-    </form>
-    {% endif %}
-    <section class="card clip" aria-labelledby="allocated">
-      <div class="group-head"><h2 id="allocated">Allocated</h2><span>{{ now.money(now.total_allocated()) }}</span></div>
-      {% for a in now.allocated %}{% if !a.is_paid() %}{% call al::row(a, today) %}{% endcall %}{% endif %}{% endfor %}
-      {% for a in now.allocated %}{% if a.is_paid() %}{% call al::row(a, today) %}{% endcall %}{% endif %}{% endfor %}
-      {% if now.allocated.is_empty() %}<p class="card-foot help">Bills, rent and other recurring payments show up here once Straightline finds them.</p>{% endif %}
-      <div class="card-foot"><a href="/recurring">Manage recurring payments</a></div>
-    </section>
-    {% if !now.savings.is_empty() %}
-    <section class="card clip" aria-labelledby="savings">
-      <div class="group-head"><h2 id="savings">Saving</h2><span>{{ now.money(now.saving()) }}</span></div>
-      {% for a in now.savings %}{% call al::row(a, today) %}{% endcall %}{% endfor %}
-    </section>
-    {% endif %}
-    {% if !now.cards.is_empty() %}
-    <section class="card clip" aria-labelledby="cards">
-      <div class="group-head"><h2 id="cards">Credit cards</h2></div>
-      {% for c in now.cards %}
-      <div class="row"><span class="tile">{{ crate::ui::icon("bank", 20, 1.9) }}</span><span class="row-words"><a class="plain" href="/accounts/{{ c.id }}">{{ c.name }}</a><small>{{ now.money(c.bought) }} bought, {{ now.money(c.paid) }} paid</small></span>
-        {% if let Some(owed) = c.owed %}<span class="row-words end"><strong>{{ now.money(*owed) }}</strong>{% if let Some(change) = c.change() %}<small>{% if *change < 0 %}Down {{ now.money(change.saturating_abs()) }}{% else if *change > 0 %}Up {{ now.money(*change) }}{% else %}No change{% endif %}</small>{% endif %}</span>{% else %}<a class="add" href="/accounts/{{ c.id }}">Add balance</a>{% endif %}</div>
-      {% endfor %}
+<div class="two number-first plan-page" id="plan" hx-target="#plan" hx-select="#plan" hx-swap="outerHTML">
+  <div class="flow">
+    <section class="card start{% if !is_now() %} one{% endif %}" aria-label="Balance and income">
       {% if is_now() %}
-      <div class="card-foot stack-small">
-        <p>{% if now.to_pay_cards() > 0 %}<b>Pay {{ now.money(now.to_pay_cards()) }} to your cards.</b> That covers what you bought since {{ now.start.strftime("%B %-d") }}{% if now.pay_down() > 0 %} and lowers what you owed before by {{ now.money(now.pay_down()) }}{% else %}, so what you owe doesn’t grow{% endif %}.{% else %}<b>Your cards are taken care of until {% if now.by_pay %}payday{% else %}next month{% endif %}.</b>{% endif %}</p>
-        {% if now.paid_ahead() > now.pay_down() %}<p class="help">You already paid {{ now.money(now.paid_ahead()) }} more than you bought since {{ now.start.strftime("%B %-d") }}. If that wasn’t set aside from earlier pay, add it to “Pay down cards”.</p>{% endif %}
+      <div>
+        <h2>In {% if now.is_checking %}checking{% else %}your accounts{% endif %} now</h2>
+        {% if let Some(held) = now.held %}
+        <span class="big-sum">{{ now.money(*held) }}</span>
+        <span class="help">{{ account_words() }}, {% if let Some(old) = old %}as of {{ old.strftime("%B %-d") }}{% else %}as of today{% endif %}</span>
+        {% if let Some(kept) = kept() %}<p>{{ kept }} was there before {% if now.by_pay %}payday{% else %}{{ now.start.strftime("%B %-d") }}{% endif %}. The plan leaves it alone.</p>{% endif %}
+        {% else if now.accounts.is_empty() %}
+        <p>Straightline needs an account to plan with.</p><div><a class="quiet-link" href="/accounts">Add an account</a></div>
+        {% else %}
+        <p>Add a balance, so the plan can check that the money is there.</p>
+        {% for (id, name) in now.accounts %}<div><a class="quiet-link" href="/accounts/{{ id }}">{{ name }}</a></div>{% endfor %}
+        {% endif %}
       </div>
       {% endif %}
-    </section>
-    {% endif %}
-    {% if let Some(d) = debt %}
-    <section class="card padded" aria-labelledby="owed">
-      <div class="cost flat"><div><h2 id="owed"><span data-chart-label>Owed on cards</span></h2><p><b data-chart-value>{{ crate::ui::whole(d.now) }}</b></p><span class="help">{% if d.change.minor < 0 %}{{ crate::ui::whole(d.change.size()) }} less than{% else if d.change.minor > 0 %}{{ crate::ui::whole(d.change) }} more than{% else %}The same as{% endif %} on {{ d.first.strftime("%B %-d") }}</span></div></div>
-      <div class="chart light">
-        {% call chart::line(d.plot, "What you owe on cards over time") %}{% endcall %}
-        <div class="chart-days"><span>{{ d.first.strftime("%b %-d") }}</span><span>{{ d.middle.strftime("%b %-d") }}</span><span>Today</span></div>
+      <div>
+        <h2>{% if is_now() %}Recent income{% else %}Income{% endif %}</h2>
+        {% let (income, more, rest) = income() %}
+        {% for (day, name, minor) in income %}<div class="income"><span class="look look-income">{{ crate::ui::icon("income", 18, 2.0) }}</span><span class="row-words"><span>{{ name }}</span><small>{{ day.strftime("%a, %b %-d") }}</small></span><b class="plus">+{{ now.money(*minor) }}</b></div>{% endfor %}
+        {% if more > 0 %}<p class="help">And {{ more }} more, {{ now.money(rest) }} together</p>{% endif %}
+        {% if now.income.is_empty() %}<p>Nothing came in{% if is_now() %} yet{% endif %}.</p>{% endif %}
+        {% if is_now() %}{% if let Some(day) = now.next_pay %}<div class="income"><span class="look look-next">{{ crate::ui::icon("calendar", 18, 2.0) }}</span><span class="row-words"><span>Next payday</span><small>{{ day.strftime("%a, %b %-d") }}, {{ next_pay_words(day) }}</small></span>{% if let Some((minor, about)) = now.next_income %}<span class="then">{% if *about %}~{% endif %}{{ crate::ui::whole(now.money(*minor)) }}</span>{% endif %}</div>{% endif %}{% endif %}
       </div>
     </section>
-    {% endif %}
-    <section class="card clip" aria-labelledby="spending">
-      <div class="group-head"><h2 id="spending">Spent so far</h2><span>{{ now.money(now.total_spent()) }}</span></div>
-      {% for (category, minor) in now.spent %}
-      <a class="row slim" href="/transactions?category={% if let Some(c) = category %}{{ c.id }}{% else %}none{% endif %}">{% if let Some(c) = category %}<span class="look look-{{ c.look }}">{{ crate::ui::icon(c.look, 18, 2.0) }}</span><span class="row-words"><span>{{ c.name }}</span></span>{% else %}<span class="look look-none">{{ crate::ui::icon("none", 18, 2.0) }}</span><span class="row-words"><span>No category</span></span>{% endif %}<span class="sum">{{ now.money(*minor) }}</span></a>
-      {% endfor %}
-      {% if now.spent.is_empty() %}<p class="card-foot help">Nothing spent{% if is_now() %} yet{% endif %}.</p>{% endif %}
+    <p class="link-step"><b>{{ now.money(now.came_in()) }}</b> to plan with</p>
+    <section class="card clip" aria-labelledby="bills">
+      <div class="sec-head"><div><h2 id="bills">Bills &amp; Recurring</h2><b class="amount">{{ now.money(now.total_allocated()) }}</b></div>{% if is_now() && now.still_due() > 0 %}<span><b>{{ now.money(now.still_due()) }}</b> still to go out</span>{% endif %}</div>
+      {% let days = bill_days() %}
+      {% if days.is_empty() %}
+      <p class="card-foot help">{% if now.allocated.is_empty() %}Bills, rent and other recurring payments show up here once Straightline finds them.{% else %}Everything is paid until {% if now.by_pay %}payday{% else %}the end of the month{% endif %}.{% endif %}</p>
+      {% else %}
+      <ol class="due" tabindex="0" aria-label="By day">
+        {% for (label, bills) in days %}<li><span>{{ label }}</span>{% for a in bills %}<a href="{% if let Some(id) = a.item %}/recurring/{{ id }}{% else %}/recurring{% endif %}"><span class="look look-{{ a.look }}">{{ crate::ui::icon(a.look, 14, 2.0) }}</span><span><span title="{{ a.name }}">{{ a.name }}</span><b>{% if a.about %}~{% endif %}{{ now.money(a.minor) }}</b></span></a>{% endfor %}</li>{% endfor %}
+      </ol>
+      {% endif %}
     </section>
+    <p class="link-step"><b>{{ now.money(now.after_bills()) }}</b> left after bills</p>
+    {% if !cards.is_empty() %}
+    <section class="plan-cards" aria-labelledby="cards">
+      <div class="sec-head bare"><div><h2 id="cards">Credit cards</h2><span>{% if let Some(owed) = now.owed() %}You {% if is_now() %}owe{% else %}owed{% endif %} {{ now.money(*owed) }} on {{ crate::ui::counted(cards.len(), "card") }}{% else %}{{ crate::ui::counted(cards.len(), "card") }}{% endif %}</span></div>{% if is_now() %}<span>{% if now.to_pay_cards() > 0 %}Send <b>{{ now.money(now.to_pay_cards()) }}</b> before {% if now.by_pay %}payday{% else %}the month ends{% endif %}{% else %}Nothing to send now{% endif %}</span>{% endif %}</div>
+      {% for c in cards %}
+      <article class="card plan-card" id="card-{{ c.id }}-part" aria-label="{{ c.name }}">
+        <div class="owe">
+          <div class="plastic-head"><span class="plastic plastic-{{ loop.index0 % 4 }}"></span><h3><a class="plain" href="/accounts/{{ c.id }}">{{ c.name }}</a></h3>{% if is_now() %}{% if c.details.is_some() %}<a class="square" href="/plan" hx-get="/plan" aria-label="Close the details of {{ c.name }}">{{ crate::ui::icon("close", 17, 1.9) }}</a>{% else %}<a class="square" href="/plan?edit={{ c.id }}#card-{{ c.id }}-part" hx-get="/plan?edit={{ c.id }}" aria-label="Edit the details of {{ c.name }}">{{ crate::ui::icon("edit", 17, 1.9) }}</a>{% endif %}{% endif %}</div>
+          <div class="stat"><span class="help">Balance</span>{% if let Some(balance) = c.balance %}<b class="big-sum">{{ balance }}</b>{% else %}<a class="quiet-link" href="/accounts/{{ c.id }}">Add balance</a>{% endif %}{% if let Some((words, is_good)) = c.trend %}<span class="trend{% if *is_good %} good{% endif %}">{{ words }}</span>{% endif %}</div>
+          <div class="stats"><div class="stat"><span class="help">Interest rate</span>{% if let Some(rate) = c.rate %}<b>{{ rate }}%</b>{% else if is_now() %}<a class="quiet-link" href="/plan?edit={{ c.id }}#card-{{ c.id }}-part" hx-get="/plan?edit={{ c.id }}">{{ crate::ui::icon("plus", 16, 2.2) }}Add rate</a>{% else %}<b>–</b>{% endif %}</div><div class="stat"><span class="help">New spending</span><b>{{ c.bought }}</b></div></div>
+        </div>
+        <div class="pay">
+          <div class="pay-line"><span><span>Minimum payment</span><small>{{ c.minimum_words }}</small></span>{% if let Some(minimum) = c.minimum %}<b{% if !c.counts_minimum %} class="aside"{% endif %}>{{ minimum }}</b>{% else if is_now() %}<a class="quiet-link" href="/plan?edit={{ c.id }}#card-{{ c.id }}-part" hx-get="/plan?edit={{ c.id }}">{{ crate::ui::icon("plus", 16, 2.2) }}Add minimum</a>{% endif %}</div>
+          {% if let Some(s) = c.extra %}
+          {% if is_now() %}<div class="pay-line"><span><label for="{{ s.id }}">Additional payment</label>{% if let Some(words) = c.pace %}<small>{{ words }}</small>{% endif %}{% call st::problem(s) %}{% endcall %}</span>{% call st::stepper(s, shell.csrf) %}{% endcall %}</div>
+          {% else %}<div class="pay-line"><span><span>Additional payment</span></span><b>{{ c.planned_extra }}</b></div>{% endif %}
+          {% else %}<div class="pay-line"><span><span>Additional payment</span><small>Nothing older to pay down</small></span><b class="aside">{{ c.planned_extra }}</b></div>{% endif %}
+          {% if is_now() %}<div class="send"><p><span>{{ c.send_label }}</span><b>{{ c.send }}</b></p>{% for words in c.send_notes %}<span>{{ words }}</span>{% endfor %}</div>{% endif %}
+        </div>
+        {% if let Some((fields, problems)) = c.details %}
+        <form class="card-details" method="post" action="/plan/card/{{ c.id }}/details" hx-post="/plan/card/{{ c.id }}/details"><input type="hidden" name="csrf" value="{{ shell.csrf }}">
+          <p>Copy these from your latest statement. Banks usually don’t share them.</p>
+          <div class="three">{% call f::text("minimum", "Minimum payment", fields.minimum, "text", problems.minimum) %}{% endcall %}{% call f::text("due_day", "Due day of the month", fields.due_day, "text", problems.due_day) %}{% endcall %}{% call f::text("rate", "Interest rate, %", fields.rate, "text", problems.rate) %}{% endcall %}</div>
+          <div class="actions"><button class="btn pri">Save</button><a class="btn" href="/plan" hx-get="/plan">Cancel</a></div>
+        </form>
+        {% endif %}
+      </article>
+      {% endfor %}
+    </section>
+    <p class="link-step"><b>{{ now.money(now.after_cards()) }}</b> left after card payments</p>
+    {% endif %}
+    <section class="card clip" aria-labelledby="savings">
+      <div class="sec-head"><div><h2 id="savings">Savings</h2><b class="amount">{{ now.money(now.saving()) }}</b></div>{% if now.saving() != 0 %}<span>{% if now.saved() != 0 %}{{ now.money(now.saved()) }} moved{% endif %}{% if is_now() && now.to_save() > 0 %}{% if now.saved() != 0 %}, {% endif %}<b>{{ now.money(now.to_save()) }}</b> to go{% endif %}</span>{% endif %}</div>
+      <div class="funds">
+        {% for g in funds %}
+        <div class="fund">
+          <div class="fund-head"><span class="look look-goal">{{ crate::ui::icon("goal", 18, 2.0) }}</span><span class="row-words"><a class="plain" href="/goals/{{ g.id }}">{{ g.name }}</a>{% if is_now() %}<small>{{ g.progress }}</small>{% endif %}</span><b>{% if is_now() %}{{ g.percent }}%{% else %}{{ g.planned }}{% endif %}</b></div>
+          {% if is_now() %}<progress max="100" value="{{ g.percent }}" aria-label="Progress">{{ g.percent }}%</progress>{% endif %}
+          {% for a in g.moves %}{% call st::moved(a, now, today) %}{% endcall %}{% endfor %}
+          {% if is_now() %}
+          {% if let Some(s) = g.amount %}<div class="moved"><label for="{{ s.id }}">This {% if now.by_pay %}paycheck{% else %}month{% endif %}</label>{% call st::stepper(s, shell.csrf) %}{% endcall %}</div>{% call st::problem(s) %}{% endcall %}{% endif %}
+          <span class="pace{% if g.is_good %} good{% else if g.is_bad %} bad{% endif %}">{{ g.pace }}</span>
+          {% endif %}
+        </div>
+        {% endfor %}
+        {% if !now.savings.is_empty() || saving.is_some() %}
+        <div class="fund">
+          {% if !now.savings.is_empty() && !funds.is_empty() %}<h3>Other savings</h3>{% endif %}
+          {% for a in now.savings %}<div class="fund-head"><span class="look look-transfer">{{ crate::ui::icon("transfer", 18, 2.0) }}</span><span class="row-words"><span>{{ a.name }}</span></span></div>{% call st::moved(a, now, today) %}{% endcall %}{% endfor %}
+          {% if is_now() %}{% if let Some(s) = saving %}<div class="moved"><label for="{{ s.id }}">{% if now.savings.is_empty() %}This {% if now.by_pay %}paycheck{% else %}month{% endif %}{% else %}In all{% endif %}</label>{% call st::stepper(s, shell.csrf) %}{% endcall %}</div>{% call st::problem(s) %}{% endcall %}
+          <span class="pace"><a href="/goals/new">Add a goal</a> to see when you get there.</span>{% endif %}{% endif %}
+          {% if !is_now() && now.savings.is_empty() %}<span class="pace">Nothing was moved.</span>{% endif %}
+        </div>
+        {% endif %}
+      </div>
+    </section>
+    <p class="link-step"><b>{{ now.money(now.to_spend()) }}</b> {% if is_now() %}left to spend, {{ now.money(now.total_spent()) }} of it spent so far{% else %}to spend, {{ now.money(now.total_spent()) }} of it spent{% endif %}</p>
   </div>
-  <aside class="column">
+  <aside class="plan-sum">
     <section class="ink forecast">
       <div class="total"><span class="ink-label">{% if now.left() < 0 %}Over your plan{% else if is_now() %}Safe to spend{% else %}Left over{% endif %}</span><b>{{ crate::ui::whole(now.money(now.left().saturating_abs())) }}</b>{% if is_now() %}<span>{{ crate::ui::counted(now.days_left(today), "day") }} left{% if let Some(a_day) = now.a_day(today) %}, about {{ crate::ui::whole(*a_day) }} a day{% endif %}</span>{% endif %}</div>
       {% call al::sum(now) %}{% endcall %}
       {% if is_now() %}<div class="ink-note stack-small">{% call al::notes(now, old, today) %}{% endcall %}</div>{% endif %}
     </section>
-    <details class="card explain"><summary>How it works</summary>
-      <p>Each paycheck pays for four things. A new plan starts {% if now.by_pay %}every payday{% else %}every month until Straightline finds your paydays{% endif %}.</p>
-      <p><b>Allocated</b> is bills, rent, subscriptions and other recurring payments before the next payday.</p>
-      <p><b>Saving</b> is what you put away.</p>
-      <p><b>Card pay-down</b> lowers what you already owe.</p>
-      <p><b>Safe to spend</b> is the rest. Every other purchase comes out of it right away, on any account or card, so you don’t have to sort anything.</p>
-    </details>
   </aside>
+  <details class="plan-bar"><summary><span><span>{% if now.left() < 0 %}Over your plan{% else if is_now() %}Safe to spend{% else %}Left over{% endif %}</span>{% if is_now() %}<small>{{ crate::ui::counted(now.days_left(today), "day") }} left{% if let Some(a_day) = now.a_day(today) %}, about {{ crate::ui::whole(*a_day) }} a day{% endif %}</small>{% endif %}</span><b>{{ crate::ui::whole(now.money(now.left().saturating_abs())) }}{{ crate::ui::icon("down", 18, 2.2) }}</b></summary>
+    <div>{% call al::sum(now) %}{% endcall %}{% if is_now() %}<div class="ink-note stack-small">{% call al::notes(now, old, today) %}{% endcall %}</div>{% endif %}</div>
+  </details>
 </div>
 {% endblock %}

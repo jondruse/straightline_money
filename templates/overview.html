@@ -1,11 +1,11 @@
 {% extends "app.html" %}
 {% import "_chart.html" as chart %}
 {% import "_allocated.html" as al %}
-{% block title %}Home{% endblock %}
-{% block at_home %} class="on" aria-current="page"{% endblock %}
-{% block tab_home %} aria-current="page"{% endblock %}
+{% block title %}Overview{% endblock %}
+{% block at_overview %} class="on" aria-current="page"{% endblock %}
+{% block tab_overview %} aria-current="page"{% endblock %}
 {% block main %}
-{% if !accounts.is_empty() %}<header class="page-head with-action"><div><h1>Home</h1><span>{{ today }}</span></div><a class="btn" href="/import">{{ crate::ui::icon("file", 18, 1.9) }}Import a file</a></header>{% endif %}
+{% if !accounts.is_empty() %}<header class="page-head with-action"><div><h1>Overview</h1><span>{{ today }}</span></div><a class="btn" href="/import">{{ crate::ui::icon("file", 18, 1.9) }}Import a file</a></header>{% endif %}
 {% if needs_someone %}<a class="note attention" href="/accounts">{{ crate::ui::icon("alert", 18, 2.2) }}<span>A bank connection needs you</span><b>See what to do</b></a>{% endif %}
 {% if let Some(added) = imported.added %}
 <div class="note done" role="status">{{ crate::ui::icon("check", 18, 2.2) }}<span>{% if *added == 0 %}Nothing new in that file.{% else %}{{ crate::ui::counted(*added, "transaction") }} added.{% endif %}{% if imported.skipped > 0 %} {{ crate::ui::count(imported.skipped) }} already here, skipped.{% endif %}</span></div>
@@ -47,7 +47,7 @@
   <div class="cost"><p><b>{{ crate::ui::whole(cost.a_month) }}</b> a month</p><span class="help">{{ cost.count }} active, {{ crate::ui::whole(cost.a_year) }} a year</span></div>
   {% if let Some(up) = went_up %}
   <div class="went-up"><div>{{ crate::ui::icon("up", 18, 2.2) }}<span><b><a class="plain" href="/recurring/{{ up.id }}">{{ up.name }} went up</a></b>{{ up.from }} to {{ up.to }}, on {{ up.day.strftime("%B %-d") }}</span></div>
-    <div class="actions"><form method="post" action="/recurring/seen"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><input type="hidden" name="id" value="{{ up.id }}"><input type="hidden" name="flag" value="went_up"><input type="hidden" name="day" value="{{ up.day }}"><input type="hidden" name="back" value="home"><button class="btn">Keep it</button></form></div></div>
+    <div class="actions"><form method="post" action="/recurring/seen"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><input type="hidden" name="id" value="{{ up.id }}"><input type="hidden" name="flag" value="went_up"><input type="hidden" name="day" value="{{ up.day }}"><input type="hidden" name="back" value="overview"><button class="btn">Keep it</button></form></div></div>
   {% endif %}
 </section>
 {% endif %}

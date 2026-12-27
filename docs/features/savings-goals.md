@@ -21,4 +21,4 @@ If the goal has no date, the page estimates when you will reach the amount.
 
 ## Goals and the plan
 
-A goal with a date adds a daily share to the savings in your plan. This keeps the money out of the amount that is safe to spend. If you type your own amount to save, the plan uses your amount. Refer to [Plan until payday](plan.md).
+A goal with a date adds the amount that it needs to the savings in your plan. This keeps the money out of the amount that is safe to spend. You can type a different amount for each goal on the **Plan** page. Refer to [Plan until payday](plan.md).

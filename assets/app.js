@@ -118,3 +118,48 @@ for (const plot of document.querySelectorAll("[data-points]")) {
     plot.addEventListener(end, () => show(usual, false));
   }
 }
+
+// The plan is saved as people change it, so what comes back may be older than what they see.
+const sent = new WeakMap();
+const amounts = () => [...document.querySelectorAll(".amt input")];
+
+// Many clicks on plus or minus become one change. Without this, each click sends the form.
+document.addEventListener("click", (event) => {
+  const button = event.target.closest?.("[data-step]");
+  const input = button?.parentElement.querySelector("input");
+  const typed = input?.value.replace(/[$,\s]/g, "") || "0";
+  if (!window.htmx || !input || !/^\d+(\.\d*)?$/.test(typed)) return;
+  event.preventDefault();
+  const [whole, rest] = typed.split(".");
+  const more = button.dataset.step === "more";
+  const most = Math.max(Number(input.dataset.most), Number(typed));
+  const next = Number(whole) + (more ? 25 : -25);
+  if (next < 0) input.value = "0";
+  else if (more && next > most) input.value = Number(typed) === most ? typed : input.dataset.most;
+  else input.value = rest ? `${next}.${rest}` : String(next);
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+});
+
+document.addEventListener("htmx:beforeRequest", (event) => {
+  for (const input of event.detail.elt.querySelectorAll(".amt input")) sent.set(input, input.value);
+});
+
+// Keeps what changed after the request went out, and sends it next.
+document.addEventListener("htmx:beforeSwap", (event) => {
+  if (event.detail.target.id !== "plan") return;
+  const open = document.querySelector(".plan-bar")?.open;
+  const kept = amounts().filter((input) => input.value !== (sent.get(input) ?? input.defaultValue));
+  const values = kept.map((input) => [input.id, input.value, input === document.activeElement]);
+  document.addEventListener("htmx:afterSettle", () => {
+    const bar = document.querySelector(".plan-bar");
+    if (bar && open) bar.open = true;
+    for (const [id, value, isBusy] of values) {
+      const input = document.getElementById(id);
+      if (!input) continue;
+      input.value = value;
+      const save = () => input.dispatchEvent(new Event("change", { bubbles: true }));
+      if (isBusy) input.addEventListener("blur", save, { once: true });
+      else save();
+    }
+  }, { once: true });
+});

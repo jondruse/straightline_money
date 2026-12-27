@@ -12,6 +12,7 @@ use crate::{
     categories, goals,
     import::{self, Incoming, Source, Statement},
     money::{Currency, Money},
+    plan::{self, CardPlan},
 };
 
 const PROVIDER: &str = "demo";
@@ -202,6 +203,18 @@ pub async fn fill(db: &SqlitePool, today: Date) -> Result<usize> {
         };
         goals::save(db, None, &goal).await?;
     }
+    // The other card shows what it looks like before anyone fills this in.
+    let card = sqlx::query_scalar("SELECT id FROM accounts WHERE provider_id = ?")
+        .bind(format!("demo-account-{CASH_BACK}"))
+        .fetch_one(db)
+        .await?;
+    let details = CardPlan {
+        extra: 17_500,
+        minimum: Some(4_000),
+        due_day: Some(today.checked_add(6.days())?.day()),
+        rate: Some(2_499),
+    };
+    plan::choose_card(db, today.checked_sub(DAYS.days())?, card, details).await?;
     Ok(added)
 }
 

@@ -449,7 +449,12 @@ async fn the_page_can_confirm_dismiss_combine_and_cancel() {
     let words = format!("{} <small>a month", straightline::ui::whole(cost));
     assert!(page.body.contains(&words));
     assert!(page.body.contains("Corner Coffee, about $"));
-    assert!(jon.get("/").await.body.contains("StreamBox went up"));
+    assert!(
+        jon.get("/overview")
+            .await
+            .body
+            .contains("StreamBox went up")
+    );
 
     jon.submit("/recurring", "/recurring/confirm", &[])
         .await
@@ -461,11 +466,16 @@ async fn the_page_can_confirm_dismiss_combine_and_cancel() {
         ("id", id.as_str()),
         ("flag", "went_up"),
         ("day", &day),
-        ("back", "home"),
+        ("back", "overview"),
     ];
-    let page = jon.submit("/", "/recurring/seen", &fields).await;
-    assert_eq!(page.location(), "/");
-    assert!(!jon.get("/").await.body.contains("StreamBox went up"));
+    let page = jon.submit("/overview", "/recurring/seen", &fields).await;
+    assert_eq!(page.location(), "/overview");
+    assert!(
+        !jon.get("/overview")
+            .await
+            .body
+            .contains("StreamBox went up")
+    );
 
     let coffee = one(db, "Corner Coffee").await.id;
     let path = format!("/recurring/{coffee}/track");

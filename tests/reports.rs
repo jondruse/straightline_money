@@ -50,7 +50,7 @@ async fn an_imported_account_gets_a_balance_by_hand() {
     let mut jon = server.ready().await;
     imported(&mut jon).await;
     // Every page says what is missing, and where to add it.
-    for path in ["/", "/accounts", "/calendar", "/net-worth"] {
+    for path in ["/overview", "/plan", "/accounts", "/calendar", "/net-worth"] {
         let page = jon.get(path).await;
         assert!(page.body.contains(r#"href="/accounts/1""#), "{path}");
     }
@@ -89,7 +89,7 @@ async fn an_imported_account_gets_a_balance_by_hand() {
         (60_000, 50_000, 50_000, 47_000)
     );
 
-    assert!(jon.get("/").await.body.contains("$470"));
+    assert!(jon.get("/overview").await.body.contains("$470"));
     assert!(jon.get("/net-worth?range=1m").await.body.contains("$600"));
     let calendar = jon.get("/calendar").await;
     assert!(calendar.body.contains("My Checking at its lowest"));
@@ -235,7 +235,7 @@ async fn spending_adds_up_by_month_and_category() {
         .get(&format!("/spending?month={month}&category={id}"))
         .await;
     assert!(one.body.contains(&spending.money(parts[0].1).to_string()));
-    let home = jon.get("/?range=1y").await;
+    let home = jon.get("/overview?range=1y").await;
     assert!(home.body.contains("Spending in "));
     // Anything else in the address is ignored.
     for path in [

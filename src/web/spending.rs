@@ -133,7 +133,7 @@ pub fn compare(spending: &Spending, month: Date, today: Date, only: Only) -> Opt
     })
 }
 
-/// This month's spending so far next to last month's, for Home.
+/// This month's spending so far next to last month's, for the overview.
 pub struct Card {
     pub month: Date,
     pub before: Date,

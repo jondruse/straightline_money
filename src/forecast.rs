@@ -40,6 +40,8 @@ pub struct Move {
     pub reason: Reason,
     /// Whether the amount is different every time.
     pub about: bool,
+    /// The account on the other side of a transfer, if Straightline knows it.
+    pub other: Option<i64>,
 }
 
 pub struct Account {
@@ -56,6 +58,8 @@ pub struct Account {
     pub moves: Vec<Move>,
     /// The same regular things that already happened, but not bills.
     pub past: Vec<Move>,
+    /// Transfers that happened without a rhythm, to or from an account that isn't a card.
+    pub once: Vec<Move>,
     /// Spending that isn't regular, and the number of days it was spread over.
     everyday: (i64, i64),
 }
@@ -118,6 +122,7 @@ struct Row {
     is_transfer: bool,
     flow: Option<String>,
     to_card: bool,
+    other: Option<i64>,
 }
 
 /// The checking and savings accounts that have a balance, checking and the busiest first.
@@ -142,7 +147,7 @@ pub async fn load_all(
     let held = worth::load(db).await?;
     let mut query = QueryBuilder::<Sqlite>::new(
         "SELECT t.id, t.account_id, t.day, t.amount, t.description, t.recurring_id,
-             t.is_transfer, o.kind IS 'credit_card' AS to_card, ",
+             t.is_transfer, o.kind IS 'credit_card' AS to_card, o.id AS other, ",
     );
     query.push(FLOW).push(
         " AS flow FROM transactions t JOIN accounts a ON a.id = t.account_id
@@ -200,6 +205,7 @@ pub async fn load_all(
                     look: item.look().to_owned(),
                     reason: Reason::Bill(item.id),
                     about: item.varies(),
+                    other: None,
                 }));
             }
         }
@@ -224,6 +230,19 @@ pub async fn load_all(
                     && !regular.ids.contains(&row.id)
             })
             .fold(0_i64, |sum, (_, row)| sum.saturating_sub(row.amount));
+        let once = rows.iter().filter(|(_, row)| {
+            let is_known = regular.ids.contains(&row.id);
+            row.is_transfer && row.other.is_some() && !row.to_card && !is_known
+        });
+        let once = once.map(|(day, row)| Move {
+            day: *day,
+            minor: row.amount,
+            name: categories::payee_stem(&row.description),
+            look: "transfer".into(),
+            reason: Reason::Transfer,
+            about: false,
+            other: row.other,
+        });
         found.push(Account {
             id: account.id,
             name: account.name,
@@ -233,6 +252,7 @@ pub async fn load_all(
             opening: account.balance.map_or(0, |b| b.minor),
             has_balance: account.balance.is_some(),
             moves,
+            once: once.collect(),
             past: regular.past,
             everyday: if window >= EVERYDAY_LEAST {
                 (everyday.max(0), window)
@@ -297,6 +317,7 @@ fn regular(rows: &[(Date, Row)], known: Date, until: Date) -> Regular {
                         Reason::Income
                     },
                     about,
+                    other: row.and_then(|(_, r)| r.other),
                 }
             };
             found.ids.extend(chain.iter().map(|c| c.id));
@@ -407,6 +428,7 @@ mod tests {
             look: "repeat".into(),
             reason: Reason::Bill(1),
             about: false,
+            other: None,
         };
         let account = Account {
             id: 1,
@@ -424,6 +446,7 @@ mod tests {
             ],
             has_balance: true,
             past: vec![],
+            once: vec![],
             everyday: (1_000, 10),
         };
         let days: Vec<i64> = account

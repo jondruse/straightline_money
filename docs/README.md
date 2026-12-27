@@ -8,7 +8,7 @@ Straightline is an open source money tracker for a household. You run it on your
 
 ## What it does
 
-- It makes a [plan](features/plan.md) for your income until the next payday. The plan shows what is allocated, what to save, what to pay down on cards, and what is safe to spend.
+- It makes a [plan](features/plan.md) for your income until the next payday. The plan shows your bills, what to pay on cards, what to save, and what is safe to spend.
 - It finds your [recurring payments](features/recurring-payments.md), such as rent, bills and subscriptions.
 - It gets data through [bank sync](features/bank-sync.md) or from [files](features/file-import.md).
 - It shows a [calendar and a forecast](features/calendar-and-forecast.md), your [net worth](features/accounts-and-net-worth.md) and your [spending](features/spending.md).
@@ -35,8 +35,9 @@ The docs and the app use each of these words with one meaning.
 | Term | Meaning |
 | --- | --- |
 | Account | A bank account, card, loan or thing of value that Straightline knows about |
-| Allocated | The money for recurring payments before the next payday |
+| Additional payment | What you pay on a card in addition to the minimum payment and new spending |
 | Balance | The amount that an account holds on a day, or the amount that you owe |
+| Bills & Recurring | The recurring payments before the next payday |
 | Card pay-down | Money that decreases the balance that a card had before the last payday |
 | Category | A name for a type of spending or income, such as Groceries |
 | Connection | The link between Straightline and a service that sends bank data |
@@ -45,6 +46,9 @@ The docs and the app use each of these words with one meaning.
 | Goal | An amount that you want to save, with or without a date |
 | Household | All the people who use one Straightline server |
 | Key | The file that opens the encrypted data in the database |
+| Minimum payment | The smallest amount that a card company tells you to pay each month |
+| New spending | Purchases with a card since the last payday, minus refunds |
+| Overview | The page with a summary of all your data |
 | Pay period | The days from one payday to the day before the next payday |
 | Payday | The day when your largest regular income arrives |
 | Payee | The name of the person or company on a transaction |

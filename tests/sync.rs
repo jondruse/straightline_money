@@ -212,12 +212,10 @@ async fn messages_from_the_bank_are_shown_and_escaped() {
     );
     assert!(page.body.contains("Too many requests"));
     assert!(!page.body.contains("<script>alert"));
-    assert!(
-        jon.get("/")
-            .await
-            .body
-            .contains("A bank connection needs you")
-    );
+    for path in ["/plan", "/overview"] {
+        let page = jon.get(path).await.body;
+        assert!(page.contains("A bank connection needs you"), "{path}");
+    }
 }
 
 #[tokio::test]
@@ -311,7 +309,7 @@ async fn the_access_link_is_encrypted_and_never_shown() {
         .await
         .unwrap();
     let mut places = vec![sealed];
-    for path in ["/", "/accounts", "/connect"] {
+    for path in ["/plan", "/overview", "/accounts", "/connect"] {
         places.push(jon.get(path).await.body.into_bytes());
     }
     for file in std::fs::read_dir(server.dir.path().join("data")).unwrap() {

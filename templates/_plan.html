@@ -3,13 +3,13 @@
   {% if now.to_spend() > 0 %}<progress class="on-ink{% if now.left() < 0 %} over{% endif %}" max="{{ now.to_spend() }}" value="{{ now.total_spent().clamp(0, now.to_spend()) }}" aria-label="Spent">{{ now.money(now.total_spent()) }}</progress>{% endif %}
   {% call al::sum(now) %}{% endcall %}
   <div class="ink-note stack-small">
-    <p><a href="/plan">Change what to save or pay down</a></p>
+    <p><a href="/plan">Change the plan</a></p>
     {% if let Some(owed) = now.owed() %}{% if !now.cards.is_empty() %}<p>You owe {{ crate::ui::whole(now.money(*owed)) }} on {{ crate::ui::counted(now.cards.len(), "card") }}.</p>{% endif %}{% endif %}
     {% call al::notes(now, old, day) %}{% endcall %}
   </div>
 </section>
 <section class="card" aria-labelledby="allocated">
-  <div class="card-head side-by-side"><h2 id="allocated">Allocated</h2><a href="/plan">See all</a></div>
+  <div class="card-head side-by-side"><h2 id="allocated">Bills &amp; Recurring</h2><a href="/plan">See all</a></div>
   <div class="cost"><p><b>{{ crate::ui::whole(now.money(now.total_allocated())) }}</b></p><span class="help">{{ crate::ui::whole(now.money(now.still_due())) }} still to go out</span></div>
   {% let open = open() %}
   {% for a in open.iter().take(5) %}{% call al::row(a, day) %}{% endcall %}{% endfor %}

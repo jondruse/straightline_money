@@ -1,9 +1,10 @@
-//! The plan for each pay period: how much of the income is allocated, how much to save, how
-//! much to pay down on credit cards, and what is safe to spend until the next payday.
+//! The plan for each pay period: how much of the income goes to bills and other recurring
+//! payments, how much to save, how much to pay down on credit cards, and what is safe to spend
+//! until the next payday.
 //!
 //! It works without anyone sorting transactions. Purchases count on the day they're made, also
-//! on a card. So paying a card takes nothing away, except what people plan to pay on top of
-//! this period's purchases, because only that lowers the balance.
+//! on a card. So paying a card takes nothing away, except the minimum payment and what people
+//! plan to pay on top of it, because only that lowers the balance from before.
 
 use anyhow::Result;
 use jiff::{ToSpan, civil::Date};
@@ -28,6 +29,12 @@ const FARTHEST_PAYDAY: i64 = 45;
 const PAY_DAYS: i64 = 100;
 /// What goals need is known for a month, and counted by the day.
 const MONTH_DAYS: i64 = 30;
+const YEAR_DAYS: i64 = 365;
+/// How far back the change of a card's balance goes.
+const TREND_MONTHS: i64 = 3;
+/// How far ahead to look for the day that a card or a goal is done.
+const FARTHEST_PAYOFF: i64 = 3 * YEAR_DAYS;
+const FARTHEST_GOAL: i64 = 50 * YEAR_DAYS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum When {
@@ -35,8 +42,6 @@ pub enum When {
     /// It should have been paid by now, but can still come.
     Late,
     Due,
-    /// Savings without a day of their own.
-    Anytime,
 }
 
 /// One thing that income goes to, other than purchases.
@@ -44,8 +49,6 @@ pub enum When {
 pub struct Allocated {
     /// Its ID, if it's a recurring payment.
     pub item: Option<i64>,
-    /// The goal it's for, if it's for one.
-    pub goal: Option<i64>,
     pub name: String,
     pub look: String,
     pub day: Date,
@@ -53,12 +56,35 @@ pub struct Allocated {
     /// What it takes. Money that comes back from savings is negative.
     pub minor: i64,
     pub about: bool,
+    /// Whether it happened without a rhythm.
+    pub is_once: bool,
 }
 
 impl Allocated {
     pub fn is_paid(&self) -> bool {
         self.when == When::Paid
     }
+}
+
+/// What people plan for a card, and what its statement says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CardPlan {
+    /// What to pay on top of the minimum and new spending.
+    pub extra: i64,
+    pub minimum: Option<i64>,
+    pub due_day: Option<i8>,
+    /// In hundredths of a percent a year.
+    pub rate: Option<i64>,
+}
+
+/// When the balance from before the period is gone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Payoff {
+    /// With this period's payments.
+    Now,
+    Around(Date),
+    /// In more than three years, or never.
+    Far,
 }
 
 /// A credit card in one period. What is owed is positive.
@@ -70,34 +96,196 @@ pub struct Card {
     pub before: Option<i64>,
     /// Now, or at the end of a period that is over.
     pub owed: Option<i64>,
+    /// How much more is owed than on an earlier day.
+    pub trend: Option<(Date, i64)>,
     /// Purchases minus refunds, with recurring payments.
     pub bought: i64,
     pub paid: i64,
+    pub plan: CardPlan,
+    /// When the minimum is due: the first time since the period started.
+    pub due: Option<Date>,
+    /// Whether that is before the next payday. If not, the next plan pays it.
+    pub is_due_now: bool,
 }
 
 impl Card {
-    /// The purchases that aren't paid yet.
-    fn unpaid(&self) -> i64 {
-        self.bought.saturating_sub(self.paid).max(0)
+    /// What was owed before the period. As much as anyone wants to pay if nobody knows.
+    fn older(&self) -> i64 {
+        self.before.map_or(i64::MAX, |minor| minor.max(0))
     }
 
-    /// What was paid on top of the purchases.
-    fn ahead(&self) -> i64 {
-        self.paid.saturating_sub(self.bought).max(0)
+    /// Whether there is anything to pay down.
+    pub fn has_older(&self) -> bool {
+        self.older() > 0
     }
 
-    /// How much more is owed than before.
-    pub fn change(&self) -> Option<i64> {
-        Some(self.owed?.saturating_sub(self.before?))
+    /// The part of the minimum that this plan pays.
+    pub fn minimum(&self) -> i64 {
+        let minimum = self.plan.minimum.filter(|_| self.is_due_now);
+        minimum.unwrap_or(0).min(self.older())
+    }
+
+    /// The most that can go to the balance on top of the minimum.
+    pub fn most_extra(&self) -> i64 {
+        self.older().saturating_sub(self.minimum())
+    }
+
+    pub fn extra(&self) -> i64 {
+        self.plan.extra.min(self.most_extra())
+    }
+
+    /// What lowers the balance from before the period.
+    pub fn pay_down(&self) -> i64 {
+        self.minimum().saturating_add(self.extra())
+    }
+
+    /// What still has to go to the card: new spending, the minimum and the extra payment.
+    pub fn to_send(&self) -> i64 {
+        self.bought
+            .saturating_add(self.pay_down())
+            .saturating_sub(self.paid)
+            .max(0)
+    }
+
+    /// What was paid on top of new spending and the plan.
+    pub fn paid_ahead(&self) -> i64 {
+        self.paid
+            .saturating_sub(self.bought.max(0))
+            .saturating_sub(self.pay_down())
+            .max(0)
+    }
+
+    /// When the older balance is gone if people pay as much every time, and pay for new
+    /// purchases too. Nothing if there is no rate, or if nothing lowers it.
+    pub fn payoff(&self, start: Date, every: i64) -> Option<Payoff> {
+        let (rate, before) = (i128::from(self.plan.rate?), self.before?);
+        let monthly = self.plan.minimum.zip(self.plan.due_day);
+        if self.extra() == 0 && monthly.is_none_or(|(minimum, _)| minimum == 0) {
+            return None;
+        }
+        let every = every.max(1);
+        let mut left = i128::from(before);
+        for n in 0..=FARTHEST_PAYOFF / every {
+            let day = start.saturating_add((n * every).days());
+            if n > 0 {
+                left += left * rate * i128::from(every) / i128::from(10_000 * YEAR_DAYS);
+            }
+            left -= i128::from(self.extra());
+            if let Some((minimum, due)) = monthly {
+                let until = day.saturating_add((every - 1).days());
+                let is_due = next_due(due, day) <= until;
+                left -= if is_due { i128::from(minimum) } else { 0 };
+            }
+            if left <= 0 {
+                return Some(if n == 0 {
+                    Payoff::Now
+                } else {
+                    Payoff::Around(day)
+                });
+            }
+        }
+        Some(Payoff::Far)
     }
 }
 
-/// What people chose.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Choice {
-    /// Nothing means what regular transfers and goals come to.
-    pub saving: Option<i64>,
-    pub pay_down: i64,
+/// The first time that a day of the month comes, from a day on. The 31st is the last day of
+/// a shorter month.
+fn next_due(due_day: i8, from: Date) -> Date {
+    let in_month = |month: Date| {
+        let last = month.last_of_month();
+        let day = last.with().day(due_day.clamp(1, last.day())).build();
+        day.unwrap_or(last)
+    };
+    let day = in_month(from);
+    if day >= from {
+        day
+    } else {
+        in_month(from.first_of_month().saturating_add(1.month()))
+    }
+}
+
+/// How a goal is going.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pace {
+    Reached,
+    /// Nothing goes to it.
+    Nothing,
+    /// When it's full if people save as much every time. Nothing if that takes forever.
+    Full(Option<Date>),
+    OnTrack(Date),
+    /// What to save each time to get there by its date.
+    Behind(i64, Date),
+    /// Its date has passed.
+    Late,
+}
+
+/// A goal in one period.
+#[derive(Clone, Debug)]
+pub struct Fund {
+    pub goal: Goal,
+    /// Transfers to and from its account, by day.
+    pub moves: Vec<Allocated>,
+    /// What people wrote down, if they keep count by hand.
+    entered: i64,
+    /// Whether regular transfers fill it, so that there is nothing to choose.
+    pub is_covered: bool,
+    /// What it takes to reach the goal in time.
+    usual: i64,
+    chosen: Option<i64>,
+}
+
+impl Fund {
+    /// What already went to it, minus what came back.
+    pub fn moved(&self) -> i64 {
+        let paid = self.moves.iter().filter(|a| a.is_paid());
+        paid.fold(self.entered, |sum, a| sum.saturating_add(a.minor))
+    }
+
+    /// What people want to put in it in this period.
+    pub fn planned(&self) -> i64 {
+        self.chosen.unwrap_or(self.usual)
+    }
+
+    /// The same amount goes on by itself if nobody chose another one.
+    pub fn is_usual(&self, minor: i64) -> bool {
+        self.chosen.is_none() && minor == self.usual
+    }
+
+    /// What it takes from the income. What was moved is gone, even if that's more.
+    pub fn cost(&self) -> i64 {
+        let moved = self.moved();
+        if self.is_covered {
+            let all = self.moves.iter();
+            return all.fold(0, |sum, a| sum.saturating_add(a.minor));
+        }
+        if moved < 0 {
+            moved.saturating_add(self.planned())
+        } else {
+            moved.max(self.planned())
+        }
+    }
+
+    pub fn pace(&self, start: Date, every: i64) -> Pace {
+        if self.goal.remaining() == 0 {
+            return Pace::Reached;
+        }
+        let (every, amount) = (every.max(1), self.cost());
+        // Every payday from the first day of this period, so with what was moved already.
+        let left = self.goal.remaining().saturating_add(self.moved().max(0));
+        let times = |amount: i64| left / amount + i64::from(left % amount > 0);
+        let full = (amount > 0).then(|| (times(amount) - 1).saturating_mul(every));
+        let full = full.filter(|days| *days <= FARTHEST_GOAL);
+        let full = full.map(|days| start.saturating_add(days.days()));
+        match self.goal.by_day {
+            _ if amount <= 0 => Pace::Nothing,
+            None => Pace::Full(full),
+            Some(by) if by < start => Pace::Late,
+            Some(by) => match full.filter(|day| *day <= by) {
+                Some(day) => Pace::OnTrack(day),
+                None => Pace::Behind(times(days_between(start, by) / every + 1), by),
+            },
+        }
+    }
 }
 
 /// From one payday until the day before the next.
@@ -110,16 +298,26 @@ pub struct Period {
     pub by_pay: bool,
     /// The payday after it.
     pub next_pay: Option<Date>,
+    /// What should come in then, and whether that's an estimate.
+    pub next_income: Option<(i64, bool)>,
+    /// The accounts that income goes into and is spent from.
+    pub accounts: Vec<(i64, String)>,
+    /// Whether those are checking accounts. They are savings if there is no checking.
+    pub is_checking: bool,
     /// What came in: the day, the payee, and how much.
     pub income: Vec<(Date, String, i64)>,
     /// Recurring payments by day, whatever pays for them.
     pub allocated: Vec<Allocated>,
-    /// Transfers to savings by day, then goals.
+    /// Transfers to savings by day, except the ones to a goal's own account.
     pub savings: Vec<Allocated>,
+    pub funds: Vec<Fund>,
     pub cards: Vec<Card>,
-    pub choice: Choice,
+    /// What to save in all. It only counts without goals, which have their own amounts.
+    pub chosen_saving: Option<i64>,
     /// What the accounts hold, if all of them say so and the period isn't over.
     pub held: Option<i64>,
+    /// What they held before it started.
+    pub held_before: Option<i64>,
     /// All other purchases by category, the largest first.
     pub spent: Vec<(Option<Category>, i64)>,
 }
@@ -148,79 +346,98 @@ impl Period {
 
     /// Whether some of the allocated amounts are estimates.
     pub fn is_about(&self) -> bool {
-        let is_auto = self.choice.saving.is_none();
-        let savings = self.savings.iter().filter(|_| is_auto);
-        self.allocated.iter().chain(savings).any(|a| a.about)
+        self.allocated.iter().any(|a| a.about)
     }
 
-    /// What already went to savings, minus what came back.
-    pub fn saved(&self) -> i64 {
-        let paid = self.savings.iter().filter(|a| a.is_paid());
-        paid.fold(0, |sum, a| sum.saturating_add(a.minor))
+    /// How many days there are from one payday to the next.
+    pub fn every(&self) -> i64 {
+        let next = self.next_pay.filter(|_| self.by_pay);
+        next.map_or(MONTH_DAYS, |day| days_between(self.start, day).max(1))
     }
 
-    /// What regular transfers and goals come to.
-    pub fn usual_saving(&self) -> i64 {
-        let all = self.savings.iter();
-        all.fold(0, |sum, a| sum.saturating_add(a.minor))
+    /// What goes to savings, and the part of it that was moved already.
+    fn savings_so_far(&self) -> (i64, i64) {
+        let sum = |keep: &dyn Fn(&&Allocated) -> bool| {
+            let all = self.savings.iter().filter(keep);
+            all.fold(0_i64, |sum, a| sum.saturating_add(a.minor))
+        };
+        let paid = sum(&|a| a.is_paid());
+        if self.funds.is_empty() {
+            let all = sum(&|_| true);
+            return (
+                self.chosen_saving.map_or(all, |minor| minor.max(paid)),
+                paid,
+            );
+        }
+        let regular = sum(&|a| !a.is_once);
+        let regular_paid = sum(&|a| !a.is_once && a.is_paid());
+        let once = sum(&|a| a.is_once);
+        let (once, back) = (once.max(0), once.min(0));
+        // A transfer without a rhythm is how people fill a goal that has no account here. So
+        // it, the plan and what they wrote down are the same money.
+        let by_hand = || self.funds.iter().filter(|f| f.goal.account.is_none());
+        let planned = by_hand().fold(0_i64, |sum, f| sum.saturating_add(f.planned()));
+        let entered = by_hand().fold(0_i64, |sum, f| sum.saturating_add(f.entered));
+        let all = regular.saturating_add(planned.max(once)).max(entered);
+        let moved = all.saturating_sub(regular).min(once.max(entered)).max(0);
+        let moved = regular_paid.saturating_add(moved);
+        let own = self.funds.iter().filter(|f| f.goal.account.is_some());
+        own.fold(
+            (all.saturating_add(back), moved.saturating_add(back)),
+            |(all, moved), f| {
+                (
+                    all.saturating_add(f.cost()),
+                    moved.saturating_add(f.moved()),
+                )
+            },
+        )
     }
 
     /// What goes to savings. What was moved is gone, even if that's more than the plan.
     pub fn saving(&self) -> i64 {
-        let chosen = self.choice.saving.map(|minor| minor.max(self.saved()));
-        chosen.unwrap_or_else(|| self.usual_saving())
+        self.savings_so_far().0
     }
 
-    /// What the cards owed before the period. Nothing if one of them has no balance.
-    pub fn older_debt(&self) -> Option<i64> {
-        let all = self.cards.iter().map(|c| c.before);
-        all.sum::<Option<i64>>()
+    /// What already went to savings, minus what came back.
+    pub fn saved(&self) -> i64 {
+        self.savings_so_far().1
     }
 
-    /// What the cards owe now.
+    pub fn to_save(&self) -> i64 {
+        let (all, moved) = self.savings_so_far();
+        all.saturating_sub(moved).max(0)
+    }
+
+    /// What the cards owe now. Nothing if one of them has no balance.
     pub fn owed(&self) -> Option<i64> {
         self.cards.iter().map(|c| c.owed).sum()
     }
 
-    /// What to pay on top of this period's purchases. Never more than there is to pay.
+    /// What lowers the balances from before the period. Never more than there is to pay.
     pub fn pay_down(&self) -> i64 {
-        match self.older_debt() {
-            _ if self.cards.is_empty() => 0,
-            Some(debt) => self.choice.pay_down.min(debt.max(0)),
-            None => self.choice.pay_down,
-        }
-    }
-
-    pub fn bought_on_cards(&self) -> i64 {
         let all = self.cards.iter();
-        all.fold(0, |sum, c| sum.saturating_add(c.bought))
+        all.fold(0, |sum, c| sum.saturating_add(c.pay_down()))
     }
 
-    pub fn paid_to_cards(&self) -> i64 {
-        let all = self.cards.iter();
-        all.fold(0, |sum, c| sum.saturating_add(c.paid))
-    }
-
-    /// What was paid on top of this period's purchases already.
-    pub fn paid_ahead(&self) -> i64 {
-        let all = self.cards.iter();
-        all.fold(0, |sum, c| sum.saturating_add(c.ahead()))
-    }
-
-    /// What still has to go to the cards: this period's purchases, and the rest of the pay-down.
+    /// What still has to go to the cards.
     pub fn to_pay_cards(&self) -> i64 {
-        let unpaid = self.cards.iter();
-        let unpaid = unpaid.fold(0_i64, |sum, c| sum.saturating_add(c.unpaid()));
-        let rest = self.pay_down().saturating_sub(self.paid_ahead()).max(0);
-        unpaid.saturating_add(rest)
+        let all = self.cards.iter();
+        all.fold(0, |sum, c| sum.saturating_add(c.to_send()))
+    }
+
+    /// What is left of the income after bills and other recurring payments.
+    pub fn after_bills(&self) -> i64 {
+        self.came_in().saturating_sub(self.total_allocated())
+    }
+
+    /// What is left after the cards too.
+    pub fn after_cards(&self) -> i64 {
+        self.after_bills().saturating_sub(self.pay_down())
     }
 
     /// What there is for all other purchases, before the first one.
     pub fn to_spend(&self) -> i64 {
-        self.came_in()
-            .saturating_sub(self.total_allocated())
-            .saturating_sub(self.saving())
-            .saturating_sub(self.pay_down())
+        self.after_cards().saturating_sub(self.saving())
     }
 
     /// What is left of that.
@@ -230,11 +447,10 @@ impl Period {
 
     /// What the accounts have left after everything that still has to go out.
     fn cash_left(&self) -> Option<i64> {
-        let saving = self.saving().saturating_sub(self.saved()).max(0);
         Some(
             self.held?
                 .saturating_sub(self.still_due())
-                .saturating_sub(saving)
+                .saturating_sub(self.to_save())
                 .saturating_sub(self.to_pay_cards()),
         )
     }
@@ -248,16 +464,6 @@ impl Period {
     /// What is safe to spend until the next payday.
     pub fn left(&self) -> i64 {
         self.planned_left().saturating_sub(self.short())
-    }
-
-    /// The most that could go to savings without spending less than nothing.
-    pub fn most_saving(&self) -> i64 {
-        self.saving().saturating_add(self.left()).max(0)
-    }
-
-    pub fn most_pay_down(&self) -> i64 {
-        let most = self.pay_down().saturating_add(self.left()).max(0);
-        self.older_debt().map_or(most, |debt| most.min(debt.max(0)))
     }
 
     pub fn total_spent(&self) -> i64 {
@@ -310,14 +516,19 @@ pub struct Plan {
     categories: Vec<Category>,
     cards: Vec<(worth::Account, String)>,
     card_rows: Vec<CardRow>,
-    /// By the day they start on.
-    choices: Vec<(Date, Choice)>,
+    /// What people chose, by the day it starts on.
+    savings: Vec<(Date, Option<i64>)>,
+    card_plans: Vec<(Date, i64, CardPlan)>,
+    goal_plans: Vec<(Date, i64, Option<i64>)>,
+    /// What people wrote down for goals: the goal, the day and how much.
+    entries: Vec<(i64, Date, i64)>,
     /// The accounts that income goes into and is spent from.
     counted: Vec<Account>,
-    /// The goals whose account gets regular transfers.
-    covered: Vec<i64>,
+    /// What those hold on any day.
+    held: Vec<worth::Account>,
     by_pay: bool,
     next_pay: Option<Date>,
+    next_income: Option<(i64, bool)>,
     /// The first day of each period, oldest first. There is always one.
     starts: Vec<Date>,
 }
@@ -333,15 +544,6 @@ impl Plan {
         items.retain(|i| matches!(i.state, State::Active | State::Cancelled));
         let mut goals = goals::load(db, today).await?;
         goals.retain(|g| g.currency == currency);
-        let gets_transfers = |goal: &&Goal| {
-            let id = goal.account.as_ref().map(|(id, _)| *id);
-            let mut accounts = all.iter().filter(|a| Some(a.id) == id);
-            accounts.any(|a| {
-                let mut moves = a.moves.iter();
-                moves.any(|m| m.reason == Reason::Transfer && m.minor > 0)
-            })
-        };
-        let covered = goals.iter().filter(gets_transfers).map(|g| g.id).collect();
         // Money in a goal's own account is put away. Savings only count if there's no checking.
         let is_kept = |id: i64| {
             let mut on = goals.iter().filter_map(|g| g.account.as_ref());
@@ -352,7 +554,8 @@ impl Plan {
         all.retain(|a| a.kind == Kind::Checking || !has_checking);
 
         let rows = rows(db, currency).await?;
-        let (mut starts, next_pay) = paydays(&all, today);
+        let (mut starts, next) = paydays(&all, today);
+        let next_pay = next.map(|(day, ..)| day);
         let by_pay = !starts.is_empty() && next_pay.is_some();
         if !by_pay {
             let this = months::first(today);
@@ -368,19 +571,24 @@ impl Plan {
                 months
             };
         }
-        let mut cards = Vec::new();
+        let (mut cards, mut held) = (Vec::new(), Vec::new());
         let names = accounts::list(db).await?;
         for card in worth::load(db).await? {
             let name = names.iter().find(|a| a.id == card.id);
             let counts = card.tracked && card.currency == currency;
             if let Some(name) = name.filter(|_| counts && card.kind == Kind::CreditCard) {
                 cards.push((card, name.name.clone()));
+            } else if all.iter().any(|a| a.id == card.id) {
+                held.push(card);
             }
         }
         Ok(Self {
             cards,
             card_rows: card_rows(db, currency).await?,
-            choices: choices(db, currency).await?,
+            savings: chosen_savings(db, currency).await?,
+            card_plans: card_plans(db).await?,
+            goal_plans: goal_plans(db).await?,
+            entries: entries(db, &goals).await?,
             currency,
             today,
             rows,
@@ -388,9 +596,12 @@ impl Plan {
             goals,
             categories: categories::all(db).await?,
             counted: all,
-            covered,
+            held,
             by_pay,
             next_pay: next_pay.filter(|_| by_pay),
+            next_income: next
+                .filter(|_| by_pay)
+                .map(|(_, minor, about)| (minor, about)),
             starts,
         })
     }
@@ -418,7 +629,13 @@ impl Plan {
         known.filter(|day| *day < self.today)
     }
 
-    /// What the accounts hold, if all of them say so.
+    /// What the accounts held at the end of a day, if all of them say so.
+    fn held_on(&self, day: Date) -> Option<i64> {
+        let all = self.held.iter().map(|a| a.on(day));
+        all.sum::<Option<i64>>().filter(|_| !self.held.is_empty())
+    }
+
+    /// What they hold now.
     fn held(&self) -> Option<i64> {
         let knows = !self.counted.is_empty() && self.counted.iter().all(|a| a.has_balance);
         let all = self.counted.iter();
@@ -463,76 +680,87 @@ impl Plan {
         let (mut savings, mut allocated): (Vec<_>, Vec<_>) =
             payments.partition(|a| sounds_like_saving(&a.name));
         allocated.sort_by(by_day);
-        savings.extend(self.transfers(start, end, is_now));
+        let (mut to_goals, mut others) = (Vec::new(), Vec::new());
+        for (to, one) in self.transfers(start, end, is_now) {
+            let mut goals = self.goals.iter();
+            match goals.find(|g| to.is_some() && g.account.as_ref().map(|a| a.0) == to) {
+                Some(goal) => to_goals.push((goal.id, one)),
+                None => others.push(one),
+            }
+        }
+        savings.extend(others);
         let once = mine().filter(|r| !is_item(r) && r.is_saving());
         savings.extend(once.filter(is_counted).map(|r| Allocated {
             item: None,
-            goal: None,
             name: categories::payee_stem(&r.payee),
             look: "transfer".into(),
             day: r.day,
             when: When::Paid,
             minor: r.minor.saturating_neg(),
             about: false,
+            is_once: true,
         }));
         savings.sort_by(by_day);
-        if is_now {
-            savings.extend(self.shares(start, end));
-        }
-        let choice = self.choices.iter().rev().find(|(day, _)| *day <= start);
+        let funds = self.funds(start, end, is_now, to_goals);
+        let chosen = self.savings.iter().rev().find(|(day, _)| *day <= start);
         Period {
             currency: self.currency,
             start,
             end,
             by_pay: self.by_pay,
             next_pay: next.or(self.next_pay),
+            next_income: self.next_income.filter(|_| is_now),
+            accounts: self
+                .counted
+                .iter()
+                .map(|a| (a.id, a.name.clone()))
+                .collect(),
+            is_checking: self.counted.iter().any(|a| a.kind == Kind::Checking),
             income: income
                 .map(|r| (r.day, categories::payee_stem(&r.payee), r.minor))
                 .collect(),
             allocated,
             savings,
-            cards: self.cards_in(start, end.min(self.today)),
-            choice: choice.map(|(_, c)| *c).unwrap_or_default(),
+            funds,
+            cards: self.cards_in(start, end),
+            chosen_saving: chosen.and_then(|(_, minor)| *minor),
             held: self.held().filter(|_| is_now),
+            held_before: self.held_on(start.saturating_sub(1.day())),
             spent,
         }
     }
 
-    fn cards_in(&self, start: Date, end: Date) -> Vec<Card> {
+    fn cards_in(&self, start: Date, last: Date) -> Vec<Card> {
+        let end = last.min(self.today);
         let all = self.cards.iter().map(|(card, name)| {
             let owed = |day| card.on(day).map(i64::saturating_neg);
             let mine = || {
                 let rows = self.card_rows.iter().filter(|r| r.account == card.id);
                 rows.filter(|r| (start..=end).contains(&r.day))
             };
+            let mut plans = self.card_plans.iter().rev();
+            let plan = plans.find(|(day, id, _)| *id == card.id && *day <= start);
+            let plan = plan.map(|(.., plan)| *plan).unwrap_or_default();
+            let due = plan.due_day.map(|day| next_due(day, start));
+            let trend = card.since().and_then(|since| {
+                let from = end.saturating_sub(TREND_MONTHS.months()).max(since);
+                let more = owed(end)?.saturating_sub(owed(from)?);
+                (from < end).then_some((from, more))
+            });
             Card {
                 id: card.id,
                 name: name.clone(),
                 before: owed(start.saturating_sub(1.day())),
                 owed: owed(end),
+                trend,
                 bought: mine().fold(0, |sum, r| sum.saturating_add(r.bought)),
                 paid: mine().fold(0, |sum, r| sum.saturating_add(r.paid)),
+                plan,
+                due,
+                is_due_now: due.is_some_and(|day| day <= last),
             }
         });
         all.collect()
-    }
-
-    /// What the cards owed together on some days until today. Cards without a balance are
-    /// left out, and nothing comes back if there are no others.
-    pub fn debt(&self, from: Date) -> Vec<(Date, i64)> {
-        let known = || self.cards.iter().filter_map(|(card, _)| card.since());
-        let Some(since) = known().min() else {
-            return Vec::new();
-        };
-        let from = from.max(since).min(self.today);
-        let owed = |day| {
-            let all = self.cards.iter().filter_map(|(card, _)| card.on(day));
-            all.fold(0_i64, i64::saturating_sub)
-        };
-        (0..=days_between(from, self.today))
-            .map(|n| from.saturating_add(n.days()))
-            .map(|day| (day, owed(day)))
-            .collect()
     }
 
     /// Recurring payments, whichever account or card pays them.
@@ -541,13 +769,13 @@ impl Plan {
         for item in &self.items {
             let make = |day, minor, when| Allocated {
                 item: Some(item.id),
-                goal: None,
                 name: item.name.clone(),
                 look: item.look().to_owned(),
                 day,
                 when,
                 minor,
                 about: when != When::Paid && item.varies(),
+                is_once: false,
             };
             let paid = item.charges_in(start, end);
             found.extend(paid.map(|c| make(c.day, c.cents, When::Paid)));
@@ -561,61 +789,95 @@ impl Plan {
         found
     }
 
-    /// Regular transfers to and from savings.
-    fn transfers(&self, start: Date, end: Date, is_now: bool) -> Vec<Allocated> {
-        let mut found: Vec<(i64, Allocated)> = Vec::new();
+    /// Transfers to and from savings, with the account on the other side.
+    fn transfers(&self, start: Date, end: Date, is_now: bool) -> Vec<(Option<i64>, Allocated)> {
+        let mut found: Vec<(i64, Option<i64>, Allocated)> = Vec::new();
         for account in &self.counted {
-            let past = account.past.iter().map(|m| (m, When::Paid));
-            let past = past.filter(|(m, _)| m.day >= start);
+            let regular = account.past.iter().map(|m| (m, When::Paid, false));
+            let once = account.once.iter().map(|m| (m, When::Paid, true));
+            let past = regular.chain(once).filter(|(m, ..)| m.day >= start);
             let due = account.moves.iter().filter(|_| is_now).map(|m| {
                 let is_late = m.day < self.today;
-                (m, if is_late { When::Late } else { When::Due })
+                let when = if is_late { When::Late } else { When::Due };
+                (m, when, false)
             });
             let all = past.chain(due);
-            for (m, when) in all.filter(|(m, _)| m.reason == Reason::Transfer && m.day <= end) {
+            for (m, when, is_once) in
+                all.filter(|(m, ..)| m.reason == Reason::Transfer && m.day <= end)
+            {
                 let one = Allocated {
                     item: None,
-                    goal: None,
                     name: m.name.clone(),
                     look: m.look.clone(),
                     day: m.day,
                     when,
                     minor: m.minor.saturating_neg(),
                     about: m.about,
+                    is_once,
                 };
                 // A move between two of these accounts takes nothing away.
-                let other = found.iter().position(|(id, o)| {
+                let other = found.iter().position(|(id, _, o)| {
                     *id != account.id
                         && o.minor == one.minor.saturating_neg()
                         && days_between(o.day, one.day).abs() <= 5
                 });
                 match other {
                     Some(place) => drop(found.remove(place)),
-                    None => found.push((account.id, one)),
+                    None => found.push((account.id, m.other, one)),
                 }
             }
         }
-        found.into_iter().map(|(_, one)| one).collect()
+        found.into_iter().map(|(_, to, one)| (to, one)).collect()
     }
 
-    /// What to put aside for goals that have a date. A goal whose account gets a regular
-    /// transfer is left out, because the transfer is there already.
-    fn shares(&self, start: Date, end: Date) -> Vec<Allocated> {
+    /// The goals that are open or that got something, each with its own transfers.
+    fn funds(
+        &self,
+        start: Date,
+        end: Date,
+        is_now: bool,
+        mut moves: Vec<(i64, Allocated)>,
+    ) -> Vec<Fund> {
+        moves.sort_by_key(|(_, a)| a.day);
         let days = i128::from(days_between(start, end) + 1);
-        let open = self.goals.iter().filter(|g| !self.covered.contains(&g.id));
-        open.filter_map(|goal| {
-            let a_month = i128::from(goal.needed(self.today)?);
-            let share = i64::try_from(a_month * days / i128::from(MONTH_DAYS));
-            Some(Allocated {
-                item: None,
-                goal: Some(goal.id),
-                name: goal.name.clone(),
-                look: "goal".into(),
-                day: end,
-                when: When::Anytime,
-                minor: share.unwrap_or(i64::MAX).min(goal.remaining()),
-                about: true,
-            })
+        let all = self.goals.iter().map(|goal| {
+            let mine = moves.iter().filter(|(id, _)| *id == goal.id);
+            let entered = self.entries.iter().filter(|(id, day, _)| {
+                *id == goal.id && (start..=end.min(self.today)).contains(day)
+            });
+            let gets = |account: &Account| {
+                let to = goal.account.as_ref().map(|(id, _)| *id);
+                let mut moves = account.moves.iter();
+                moves.any(|m| m.reason == Reason::Transfer && m.minor < 0 && m.other == to)
+            };
+            let is_covered = goal.account.is_some() && self.counted.iter().any(gets);
+            let share = goal.needed(self.today).filter(|_| is_now && !is_covered);
+            let share = share.map_or(0, |a_month| {
+                let share = i128::from(a_month) * days / i128::from(MONTH_DAYS);
+                i64::try_from(share).unwrap_or(i64::MAX)
+            });
+            let mut plans = self.goal_plans.iter().rev();
+            let chosen = plans.find(|(day, id, _)| *id == goal.id && *day <= start);
+            Fund {
+                goal: goal.clone(),
+                moves: mine.map(|(_, a)| a.clone()).collect(),
+                entered: entered.fold(0, |sum, (.., minor)| sum.saturating_add(*minor)),
+                is_covered,
+                usual: share.min(goal.remaining()),
+                chosen: chosen.and_then(|(.., minor)| *minor),
+            }
+        });
+        let all = all.map(|mut fund| {
+            // Nobody saves more than there is to go.
+            let most = fund.goal.remaining().saturating_add(fund.moved().max(0));
+            fund.chosen = fund
+                .chosen
+                .map(|minor| if is_now { minor.min(most) } else { minor });
+            fund
+        });
+        all.filter(|f| {
+            let is_open = is_now && f.goal.remaining() > 0;
+            is_open || f.cost() != 0 || !f.moves.is_empty()
         })
         .collect()
     }
@@ -639,37 +901,129 @@ fn sounds_like_saving(payee: &str) -> bool {
     moves && words.any(|w| matches!(w, "sav" | "saving" | "savings" | "saver"))
 }
 
-/// Saves what people chose for a period. It holds for later ones until they choose again.
-pub async fn choose(
+/// Saves how much people want to save in all, for a period. Like all that people choose, it
+/// holds for later periods until they choose again.
+pub async fn choose_saving(
     db: &SqlitePool,
     start: Date,
     currency: Currency,
-    choice: Choice,
+    saving: Option<i64>,
 ) -> sqlx::Result<()> {
     sqlx::query(
-        "INSERT INTO plans (start_day, currency, saving, pay_down) VALUES (?, ?, ?, ?)
+        "INSERT INTO plans (start_day, currency, saving) VALUES (?, ?, ?)
          ON CONFLICT (start_day) DO UPDATE SET currency = excluded.currency,
-             saving = excluded.saving, pay_down = excluded.pay_down",
+             saving = excluded.saving",
     )
     .bind(start.to_string())
     .bind(currency.code())
-    .bind(choice.saving)
-    .bind(choice.pay_down)
+    .bind(saving)
     .execute(db)
     .await?;
     Ok(())
 }
 
-async fn choices(db: &SqlitePool, currency: Currency) -> Result<Vec<(Date, Choice)>> {
-    let rows: Vec<(String, Option<i64>, i64)> = sqlx::query_as(
-        "SELECT start_day, saving, pay_down FROM plans WHERE currency = ? ORDER BY start_day",
+pub async fn choose_card(
+    db: &SqlitePool,
+    start: Date,
+    card: i64,
+    plan: CardPlan,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO card_plans (account_id, start_day, extra, minimum, due_day, rate)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (account_id, start_day) DO UPDATE SET extra = excluded.extra,
+             minimum = excluded.minimum, due_day = excluded.due_day, rate = excluded.rate",
     )
-    .bind(currency.code())
+    .bind(card)
+    .bind(start.to_string())
+    .bind(plan.extra)
+    .bind(plan.minimum)
+    .bind(plan.due_day)
+    .bind(plan.rate)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Saves how much people want to save for a goal. Nothing means what it takes to reach it in
+/// time. The amount for all savings is from before there were goals, so it ends.
+pub async fn choose_goal(
+    db: &SqlitePool,
+    start: Date,
+    goal: i64,
+    amount: Option<i64>,
+) -> sqlx::Result<()> {
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    sqlx::query(
+        "INSERT INTO goal_plans (goal_id, start_day, amount) VALUES (?, ?, ?)
+         ON CONFLICT (goal_id, start_day) DO UPDATE SET amount = excluded.amount",
+    )
+    .bind(goal)
+    .bind(start.to_string())
+    .bind(amount)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO plans (start_day, currency, saving) SELECT ?, currency, NULL FROM goals
+         WHERE id = ? ON CONFLICT (start_day) DO UPDATE SET saving = NULL",
+    )
+    .bind(start.to_string())
+    .bind(goal)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await
+}
+
+async fn chosen_savings(db: &SqlitePool, currency: Currency) -> Result<Vec<(Date, Option<i64>)>> {
+    let rows: Vec<(String, Option<i64>)> =
+        sqlx::query_as("SELECT start_day, saving FROM plans WHERE currency = ? ORDER BY start_day")
+            .bind(currency.code())
+            .fetch_all(db)
+            .await?;
+    let read = |(day, saving): (String, _)| Ok((day.parse()?, saving));
+    rows.into_iter().map(read).collect()
+}
+
+async fn card_plans(db: &SqlitePool) -> Result<Vec<(Date, i64, CardPlan)>> {
+    type Found = (String, i64, i64, Option<i64>, Option<i8>, Option<i64>);
+    let rows: Vec<Found> = sqlx::query_as(
+        "SELECT start_day, account_id, extra, minimum, due_day, rate FROM card_plans
+         ORDER BY start_day",
+    )
     .fetch_all(db)
     .await?;
-    let read =
-        |(day, saving, pay_down): (String, _, _)| Ok((day.parse()?, Choice { saving, pay_down }));
+    let read = |(day, card, extra, minimum, due_day, rate): Found| {
+        let plan = CardPlan {
+            extra,
+            minimum,
+            due_day,
+            rate,
+        };
+        Ok((day.parse()?, card, plan))
+    };
     rows.into_iter().map(read).collect()
+}
+
+async fn goal_plans(db: &SqlitePool) -> Result<Vec<(Date, i64, Option<i64>)>> {
+    let rows: Vec<(String, i64, Option<i64>)> =
+        sqlx::query_as("SELECT start_day, goal_id, amount FROM goal_plans ORDER BY start_day")
+            .fetch_all(db)
+            .await?;
+    let read = |(day, goal, amount): (String, _, _)| Ok((day.parse()?, goal, amount));
+    rows.into_iter().map(read).collect()
+}
+
+/// What people wrote down for the goals without an account. What was there on the first day
+/// was saved before.
+async fn entries(db: &SqlitePool, goals: &[Goal]) -> Result<Vec<(i64, Date, i64)>> {
+    let mut found = Vec::new();
+    for goal in goals.iter().filter(|g| g.account.is_none()) {
+        let mine = goals::entries(db, goal.id).await?;
+        let first = mine.iter().map(|e| e.day).min();
+        let later = mine.iter().filter(|e| Some(e.day) > first);
+        found.extend(later.map(|e| (goal.id, e.day, e.amount)));
+    }
+    Ok(found)
 }
 
 /// What was bought with cards and paid to them. Anything that isn't a purchase or a refund
@@ -725,16 +1079,17 @@ async fn rows(db: &SqlitePool, currency: Currency) -> Result<Vec<Row>> {
     found.into_iter().map(read).collect()
 }
 
-/// The days that the main pay came, and when it comes next. With more than one regular income,
+/// The days that the main pay came, and when it comes next with how much. With more than one regular income,
 /// the one that brings the most decides.
-fn paydays(counted: &[Account], today: Date) -> (Vec<Date>, Option<Date>) {
+fn paydays(counted: &[Account], today: Date) -> (Vec<Date>, Option<(Date, i64, bool)>) {
     let pay = |m: &&Move| m.reason == Reason::Income;
     let past = || counted.iter().flat_map(|a| &a.past).filter(pay);
     let coming = || counted.iter().flat_map(|a| &a.moves).filter(pay);
     let last = today.saturating_add(FARTHEST_PAYDAY.days());
     let next_of = |name: &str| {
         let mine = coming().filter(|m| m.name.eq_ignore_ascii_case(name));
-        mine.map(|m| m.day).min().filter(|day| *day <= last)
+        let next = mine.min_by_key(|m| m.day).filter(|m| m.day <= last);
+        next.map(|m| (m.day, m.minor, m.about))
     };
     let brings = |name: &str| {
         let since = today.saturating_sub(PAY_DAYS.days());
