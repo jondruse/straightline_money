@@ -81,6 +81,15 @@ pub async fn migrate(
     Ok(copy)
 }
 
+/// Copies the database while it's in use, and returns the path of the copy.
+pub async fn back_up_now(pool: &SqlitePool, config: &Config) -> Result<PathBuf> {
+    let version: Option<i64> = sqlx::query_scalar("SELECT MAX(version) FROM _sqlx_migrations")
+        .fetch_one(pool)
+        .await?;
+    create_private_dir(&config.backups())?;
+    back_up(pool, &config.backups(), version.unwrap_or(0)).await
+}
+
 async fn back_up(pool: &SqlitePool, backups: &Path, version: i64) -> Result<PathBuf> {
     let time = jiff::Timestamp::now().strftime("%Y%m%dT%H%M%S%3fZ");
     let path = backups.join(format!("straightline-v{version}-{time}.db"));

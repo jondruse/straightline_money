@@ -268,3 +268,22 @@ async fn the_health_check_needs_no_login_and_sets_no_cookies() {
     assert_eq!((page.status, page.body.as_str()), (StatusCode::OK, "ok"));
     assert!(page.set_cookies().is_empty());
 }
+
+#[tokio::test]
+async fn the_app_can_be_installed() {
+    let server = Server::start().await;
+    let mut jon = server.ready().await;
+    let home = jon.get("/").await;
+    assert!(
+        home.body
+            .contains(r#"rel="manifest" href="/assets/app.webmanifest""#)
+    );
+    let policy = home.headers["content-security-policy"].to_str().unwrap();
+    assert!(policy.contains("manifest-src 'self'"));
+    let manifest = jon.get("/assets/app.webmanifest").await;
+    let manifest: serde_json::Value = serde_json::from_str(&manifest.body).unwrap();
+    for icon in manifest["icons"].as_array().unwrap() {
+        let page = jon.get(icon["src"].as_str().unwrap()).await;
+        assert_eq!(page.status, StatusCode::OK, "{icon}");
+    }
+}

@@ -13,6 +13,7 @@ use tokio::net::TcpListener;
 const HELP: &str = "\
 straightline                            Run the server
 straightline reset-password <username>  Set a new password and sign that person out everywhere
+straightline backup                     Copy the database to the backups folder, even while the server runs
 straightline demo                       Add a made-up household to a database without accounts
 straightline healthcheck                Exit with 0 if the server is answering
 straightline --version                  Print the version
@@ -42,6 +43,7 @@ async fn run() -> Result<()> {
     match args[..] {
         [] => serve(Config::from_env()?).await,
         ["reset-password", username] => reset_password(Config::from_env()?, username).await,
+        ["backup"] => back_up(Config::from_env()?).await,
         ["demo"] => add_demo(Config::from_env()?).await,
         ["healthcheck"] => healthcheck(&Config::from_env()?),
         ["--version"] => {
@@ -119,6 +121,14 @@ async fn reset_password(config: Config, username: &str) -> Result<()> {
         "nobody here has the username {username}"
     );
     println!("Password changed. {username} is signed out everywhere.");
+    Ok(())
+}
+
+async fn back_up(config: Config) -> Result<()> {
+    let pool = db::open_existing(&config).await?;
+    let copy = db::back_up_now(&pool, &config).await?;
+    println!("{}", copy.display());
+    pool.close().await;
     Ok(())
 }
 

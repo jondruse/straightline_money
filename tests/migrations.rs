@@ -122,3 +122,23 @@ async fn an_older_version_refuses_a_newer_database() {
         .unwrap_err();
     assert!(error.to_string().contains("newer version"));
 }
+
+#[tokio::test]
+async fn a_copy_can_be_made_while_the_database_is_in_use() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = straightline::config::Config {
+        data_dir: dir.path().join("data"),
+        key_file: dir.path().join("key"),
+        bind: String::new(),
+        port: 0,
+        public_url: None,
+    };
+    let db = db::open(&config).await.unwrap();
+    db::set_setting(&db, "made-up", "kept").await.unwrap();
+    let copy = db::back_up_now(&db, &config).await.unwrap();
+    assert!(copy.starts_with(config.backups()));
+    db::set_setting(&db, "made-up", "changed").await.unwrap();
+    let copied = open(&copy).await;
+    let value = db::setting(&copied, "made-up").await.unwrap();
+    assert_eq!(value.as_deref(), Some("kept"));
+}

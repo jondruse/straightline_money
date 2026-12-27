@@ -1,3 +1,5 @@
+name: straightline
+
 services:
   straightline:
     build: .
@@ -8,8 +10,10 @@ services:
       # On its own volume, so a copy of the data never includes the key.
       - keys:/keys
     environment:
-      # Used for dates, such as when an invite expires.
+      # Decides which day it is, and when alerts go out.
       TZ: ${TZ:-UTC}
+      # The address people use, such as https://money.example.com.
+      STRAIGHTLINE_URL: ${STRAIGHTLINE_URL:-}
     read_only: true
     tmpfs:
       - /tmp
