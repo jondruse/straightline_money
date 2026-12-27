@@ -38,6 +38,56 @@ async fn an_invited_person_joins_with_their_own_login() {
 }
 
 #[tokio::test]
+async fn a_removed_person_is_out_and_the_shared_data_stays() {
+    let server = Server::start().await;
+    let db = &server.app.db;
+    let mut jon = server.ready().await;
+    let link = invite(&mut jon, "Sam").await;
+    let mut sam = server.browser();
+    sam.submit(&link, &link, &SAM).await.location();
+    sam.submit("/calendar", "/calendar/link", &[])
+        .await
+        .location();
+    let feed: String = sqlx::query_scalar("SELECT token FROM calendar_feeds")
+        .fetch_one(db)
+        .await
+        .unwrap();
+    let copied = invite(&mut jon, "Alex").await;
+    straightline::demo::fill(db, jiff::ZonedDateTime::now().date())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE recurring SET owner_id = 2")
+        .execute(db)
+        .await
+        .unwrap();
+    let count = "SELECT (SELECT COUNT(*) FROM recurring) + (SELECT COUNT(*) FROM transactions)";
+    let before: i64 = sqlx::query_scalar(count).fetch_one(db).await.unwrap();
+
+    // Nobody can remove themselves, so someone is always left.
+    let own = jon.submit("/household", "/household/1/remove", &[]).await;
+    assert_eq!(own.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        jon.get("/household/1/remove").await.status,
+        StatusCode::NOT_FOUND
+    );
+
+    let page = "/household/2/remove";
+    assert!(jon.get(page).await.body.contains("Remove Sam?"));
+    assert_eq!(household::users(db).await.unwrap().len(), 2);
+    assert_eq!(jon.submit(page, page, &[]).await.location(), "/household");
+    assert_eq!(sam.get("/").await.location(), "/sign-in");
+    let again = sam.submit("/sign-in", "/sign-in", &SAM).await;
+    assert_eq!(again.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let feed = sam.get(&format!("/feeds/{feed}.ics")).await;
+    assert_eq!(feed.status, StatusCode::NOT_FOUND);
+    assert_eq!(sam.get(&copied).await.status, StatusCode::GONE);
+    let after: i64 = sqlx::query_scalar(count).fetch_one(db).await.unwrap();
+    assert_eq!(before, after);
+    // Someone who was just removed can't remove anyone.
+    assert!(!household::remove(db, 1, 2).await.unwrap());
+}
+
+#[tokio::test]
 async fn an_invite_works_once() {
     let server = Server::start().await;
     let mut jon = server.ready().await;

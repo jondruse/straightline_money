@@ -196,6 +196,39 @@ pub async fn cancel(
 }
 
 #[derive(Template)]
+#[template(path = "household_remove.html")]
+struct RemovePage {
+    shell: Shell,
+    person: User,
+    invites: usize,
+}
+
+pub async fn remove_page(
+    State(app): AppState,
+    Extension(me): Me,
+    Extension(Csrf(csrf)): Token,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result {
+    let mut people = people::users(&app.db).await?.into_iter();
+    let Some(person) = people.find(|p| p.id == id && p.id != me.id) else {
+        return Ok(pages::not_found().await);
+    };
+    render(RemovePage {
+        shell: Shell::load(&app, &headers, csrf).await?,
+        person,
+        invites: people::invites(&app.db).await?.len(),
+    })
+}
+
+pub async fn remove(State(app): AppState, Extension(me): Me, Path(id): Path<i64>) -> Result {
+    if !people::remove(&app.db, id, me.id).await? {
+        return Ok(pages::not_found().await);
+    }
+    Ok(Redirect::to(PAGE).into_response())
+}
+
+#[derive(Template)]
 #[template(path = "join.html")]
 struct JoinPage {
     csrf: String,

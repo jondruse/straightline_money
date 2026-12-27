@@ -108,6 +108,10 @@ pub fn router(app: Arc<App>) -> Router {
     let private = Router::new()
         .route("/", get(pages::home))
         .route("/household", get(household::page))
+        .route(
+            "/household/{id}/remove",
+            get(household::remove_page).post(household::remove),
+        )
         .route("/household/invites", post(household::invite))
         .route("/household/invites/{id}/renew", post(household::renew))
         .route("/household/invites/{id}/cancel", post(household::cancel))

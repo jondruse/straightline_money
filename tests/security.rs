@@ -11,6 +11,7 @@ async fn every_change_needs_a_form_token() {
     for path in [
         "/setup",
         "/setup/check",
+        "/household/2/remove",
         "/setup/server",
         "/sign-in",
         "/sign-out",

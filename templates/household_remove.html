@@ -1,0 +1,17 @@
+{% extends "app.html" %}
+{% block title %}Remove {{ person.name }}{% endblock %}
+{% block at_settings %} class="on"{% endblock %}
+{% block tab_more %} aria-current="page"{% endblock %}
+{% block main %}
+<header class="lead"><h1>Remove {{ person.name }}?</h1><p>{{ person.name }} is signed out everywhere and can’t sign in again.</p></header>
+<div class="settings">
+  <section class="card padded can" aria-label="What happens">
+    <div class="yes">{{ crate::ui::icon("check", 18, 2.4) }}<span>Accounts, transactions, budgets and goals stay as they are</span></div>
+    <div class="no">{{ crate::ui::icon("close", 18, 2.4) }}<span>{{ person.name }}’s calendar link stops working</span></div>
+    {% if invites > 0 %}<div class="no">{{ crate::ui::icon("close", 18, 2.4) }}<span>Open invites are cancelled, since {{ person.name }} could have copied the links</span></div>{% endif %}
+    <p class="help">To undo this, send a new invite. {{ person.name }} then picks a new password.</p>
+    <form method="post" action="/household/{{ person.id }}/remove"><input type="hidden" name="csrf" value="{{ shell.csrf }}">
+      <div class="actions"><a class="btn" href="/household">Back</a><button class="btn danger">Remove {{ person.name }}</button></div></form>
+  </section>
+</div>
+{% endblock %}

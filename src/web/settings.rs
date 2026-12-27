@@ -16,7 +16,7 @@ use super::{
 use crate::{
     accounts,
     auth::{self, User},
-    categories, db, feed, household as people, send,
+    categories, db, feed, household as people, nightly, send,
     sync::{self, Status},
     ui,
 };
@@ -45,6 +45,7 @@ struct Page {
     places: String,
     place_problem: bool,
     time_zone: String,
+    backup_late: bool,
 }
 
 pub async fn page(
@@ -69,6 +70,7 @@ pub async fn page(
         places: ui::list_names(&names),
         place_problem: places.iter().any(|p| p.problem().is_some()),
         time_zone: time_zone(),
+        backup_late: nightly::is_late(&db::backups(&app.config)?),
     })
 }
 
@@ -230,6 +232,8 @@ struct ServerPage {
     key_file: String,
     backup_folder: String,
     backups: Vec<db::Backup>,
+    is_late: bool,
+    kept: usize,
     more_backups: usize,
     version: &'static str,
     done: String,
@@ -243,6 +247,7 @@ pub async fn server_page(
 ) -> Result {
     let config = &app.config;
     let mut backups = db::backups(config)?;
+    let is_late = nightly::is_late(&backups);
     let more_backups = backups.len().saturating_sub(LISTED);
     backups.truncate(LISTED);
     let size = std::fs::metadata(config.database())?.len();
@@ -258,6 +263,8 @@ pub async fn server_page(
         backup_folder: config.backups().display().to_string(),
         backups,
         more_backups,
+        is_late,
+        kept: nightly::KEPT,
         version: env!("CARGO_PKG_VERSION"),
         done: shown.done,
     })

@@ -72,7 +72,7 @@ pub async fn migrate(
     let pending = migrator.iter().any(|m| !applied.contains(&m.version));
     let mut copy = None;
     if pending && let Some(latest) = applied.iter().max() {
-        copy = Some(back_up(pool, backups, *latest).await?);
+        copy = Some(back_up(pool, backups, *latest, "").await?);
     }
     migrator
         .run(pool)
@@ -83,11 +83,16 @@ pub async fn migrate(
 
 /// Copies the database while it's in use, and returns the path of the copy.
 pub async fn back_up_now(pool: &SqlitePool, config: &Config) -> Result<PathBuf> {
+    back_up_as(pool, config, "").await
+}
+
+/// The same, with an ending for the file's name.
+pub async fn back_up_as(pool: &SqlitePool, config: &Config, ending: &str) -> Result<PathBuf> {
     let version: Option<i64> = sqlx::query_scalar("SELECT MAX(version) FROM _sqlx_migrations")
         .fetch_one(pool)
         .await?;
     create_private_dir(&config.backups())?;
-    back_up(pool, &config.backups(), version.unwrap_or(0)).await
+    back_up(pool, &config.backups(), version.unwrap_or(0), ending).await
 }
 
 /// A copy of the database that was made earlier.
@@ -118,17 +123,25 @@ pub fn backups(config: &Config) -> Result<Vec<Backup>> {
     Ok(all)
 }
 
-async fn back_up(pool: &SqlitePool, backups: &Path, version: i64) -> Result<PathBuf> {
+async fn back_up(pool: &SqlitePool, backups: &Path, version: i64, ending: &str) -> Result<PathBuf> {
     let time = jiff::Timestamp::now().strftime("%Y%m%dT%H%M%S%3fZ");
-    let path = backups.join(format!("straightline-v{version}-{time}.db"));
-    let target = path.to_str().context("the backup path is not UTF-8")?;
+    let path = backups.join(format!("straightline-v{version}-{time}{ending}.db"));
+    // It only gets its real name once it is whole, so half a copy never looks like a backup.
+    let part = path.with_extension("part");
+    let target = part.to_str().context("the backup path is not UTF-8")?;
     // VACUUM INTO writes one consistent file, even while the database is in use.
-    sqlx::query("VACUUM INTO ?")
+    let written = sqlx::query("VACUUM INTO ?")
         .bind(target)
         .execute(pool)
-        .await
+        .await;
+    if written.is_err() {
+        let _ = fs::remove_file(&part);
+    }
+    written
         .with_context(|| format!("could not write a backup to {target}, so nothing was changed"))?;
-    make_private(&path, 0o600)?;
+    make_private(&part, 0o600)?;
+    fs::File::open(&part)?.sync_all()?;
+    fs::rename(&part, &path)?;
     Ok(path)
 }
 

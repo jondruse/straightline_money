@@ -7,7 +7,8 @@
 <header class="page-head"><h1>Server and backups</h1></header>
 {% if done == "backup" %}<div class="note done" role="status">{{ crate::ui::icon("check", 18, 2.2) }}<span>Backed up.</span></div>{% endif %}
 <div class="settings">
-  <section class="card" aria-labelledby="backups"><div class="card-head"><h2 id="backups">Backups</h2><span class="help">Straightline makes one before an update changes the database. The rest are up to you.</span></div>
+  <section class="card" aria-labelledby="backups"><div class="card-head"><h2 id="backups">Backups</h2><span class="help">Straightline makes one every night and keeps the last {{ kept }}. It also makes one before an update changes the database.</span></div>
+    {% if is_late %}<p class="note attention inset">{{ crate::ui::icon("alert", 18, 2.2) }}<span>There’s no nightly backup from the last two days. The disk may be full. Your server’s log says more.</span></p>{% endif %}
     {% for b in backups %}<div class="row slim"><span class="row-words wrap"><span class="when">{{ crate::ui::ago(b.made_at) }}</span><small class="mono">{{ b.name }}</small></span><small>{{ crate::ui::bytes(b.size) }}</small></div>{% endfor %}
     {% if more_backups > 0 %}<p class="card-foot help">And {{ more_backups }} older.</p>{% endif %}
     {% if backups.is_empty() %}<p class="card-foot help">None yet.</p>{% endif %}

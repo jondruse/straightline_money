@@ -114,3 +114,49 @@ async fn backups_can_be_made_and_the_key_stays_hidden() {
     );
     assert!(!page.body.contains(&server.key()));
 }
+
+#[tokio::test]
+async fn a_backup_is_made_every_night_and_old_ones_go() {
+    use straightline::{db, nightly};
+    let server = Server::start().await;
+    let (pool, config) = (&server.app.db, &server.app.config);
+    let mine = db::back_up_now(pool, config).await.unwrap();
+    assert!(nightly::is_late(&db::backups(config).unwrap()));
+    let now = jiff::ZonedDateTime::now();
+    for _ in 0..2 {
+        nightly::tick(pool, config, &now).await.unwrap();
+    }
+    let all = db::backups(config).unwrap();
+    assert_eq!(all.len(), 2, "one a night");
+    assert!(!nightly::is_late(&all));
+
+    // Twenty more nights, each older than the last.
+    for days in 1..=20_u64 {
+        let path = config
+            .backups()
+            .join(format!("straightline-v1-{days}-nightly.db"));
+        std::fs::write(&path, "made up").unwrap();
+        let time = std::time::SystemTime::now() - std::time::Duration::from_secs(days * 86_400);
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(time).unwrap();
+    }
+    let tomorrow = now.checked_add(jiff::ToSpan::days(1)).unwrap();
+    nightly::tick(pool, config, &tomorrow).await.unwrap();
+    let all = db::backups(config).unwrap();
+    assert_eq!(all.len(), nightly::KEPT + 1);
+    assert!(mine.exists(), "copies that people make stay");
+    assert!(
+        all.iter()
+            .any(|b| b.name == "straightline-v1-12-nightly.db")
+    );
+    assert!(
+        !all.iter()
+            .any(|b| b.name == "straightline-v1-13-nightly.db")
+    );
+
+    // One that fails leaves nothing behind that looks like a backup.
+    pool.close().await;
+    let next = tomorrow.checked_add(jiff::ToSpan::days(1)).unwrap();
+    assert!(nightly::tick(pool, config, &next).await.is_err());
+    assert_eq!(db::backups(config).unwrap().len(), nightly::KEPT + 1);
+}

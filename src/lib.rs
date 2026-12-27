@@ -16,6 +16,7 @@ pub mod household;
 pub mod import;
 pub mod key;
 pub mod money;
+pub mod nightly;
 pub mod recurring;
 pub mod send;
 pub mod simplefin;

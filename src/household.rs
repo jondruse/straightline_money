@@ -167,6 +167,27 @@ pub async fn join(db: &SqlitePool, code: &str, new: &NewUser) -> sqlx::Result<Jo
     Ok(Joined::Yes(token))
 }
 
+/// Takes away someone's login, sessions and calendar link. What the household shares stays.
+/// Returns false if they were gone already, or `by` is them or was just removed as well.
+pub async fn remove(db: &SqlitePool, id: i64, by: i64) -> sqlx::Result<bool> {
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let removed = sqlx::query(
+        "DELETE FROM users WHERE id = ?1 AND id <> ?2 AND EXISTS (SELECT 1 FROM users WHERE id = ?2)",
+    )
+    .bind(id)
+    .bind(by)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if removed == 0 {
+        return Ok(false);
+    }
+    // Everyone can see every invite link, so a copied one could let them back in.
+    sqlx::query("DELETE FROM invites").execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
 /// Returns false if someone else has that username.
 pub async fn rename(
     db: &SqlitePool,

@@ -10,6 +10,7 @@
         <span class="avatar av-{{ loop.index0 % 6 }}" aria-hidden="true">{{ crate::ui::initial(person.name) }}</span>
         <span class="row-words"><span>{{ person.name }}</span><small>{% if person.id == view.me.id %}That’s you{% else %}{{ person.username }}{% endif %}</small></span>
         <span class="badge good">{{ crate::ui::icon("check", 13, 2.5) }}Joined</span>
+        {% if person.id != view.me.id && !view.in_setup %}<a class="quiet-link" href="/household/{{ person.id }}/remove" aria-label="Remove {{ person.name }}">Remove</a>{% endif %}
       </div>
       {% endfor %}
       {% for invite in view.invites %}

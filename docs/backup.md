@@ -4,27 +4,27 @@ Two things matter: the database, which holds everything, and the key, which open
 
 ## Back up
 
-This copies the database while Straightline runs, and prints where the copy is:
+Straightline copies the database every night at 3, in the time zone set with `TZ`, and keeps the last 14 of those copies. If it was off at that time, it catches up when it starts.
+
+To make one yourself, choose “Back up now” under Settings, Server and backups, or run this, which prints where the copy is:
 
 ```bash
 docker compose exec straightline straightline backup
 ```
 
-“Back up now” under Settings, Server and backups does the same.
-
-Then take the copies out of Docker, to a folder named `backups`:
+The copies are on the same disk as the database, so take them out of Docker too, to a folder named `backups`:
 
 ```bash
 docker compose cp straightline:/data/backups .
 ```
 
-To do both every night at 3, add this line with `crontab -e`, with your own folder:
+To do that every night at 4, add this line with `crontab -e`, with your own folder:
 
 ```
-0 3 * * * cd /home/you/straightline && docker compose exec -T straightline straightline backup && docker compose cp straightline:/data/backups .
+0 4 * * * cd /home/you/straightline && docker compose cp straightline:/data/backups .
 ```
 
-Copies stay in `/data/backups` until you delete them. Don't copy `straightline.db` itself while Straightline runs, because the newest changes are in another file next to it.
+Copies that you make yourself, or that an update makes, stay in `/data/backups` until you delete them. Don't copy `straightline.db` itself while Straightline runs, because the newest changes are in another file next to it.
 
 The key never changes, so one copy is enough:
 

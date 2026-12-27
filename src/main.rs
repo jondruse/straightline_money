@@ -7,7 +7,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use straightline::{auth, banner, config::Config, db, demo, key::Key, web};
+use straightline::{auth, banner, config::Config, db, demo, key::Key, nightly, web};
 use tokio::net::TcpListener;
 
 const HELP: &str = "\
@@ -73,13 +73,16 @@ async fn serve(config: Config) -> Result<()> {
     let sync = tokio::spawn(async move { syncer.run().await });
     let alerter = app.alerter.clone();
     let alert = tokio::spawn(async move { alerter.run().await });
+    let nightly = tokio::spawn(nightly::run(pool.clone(), app.config.clone()));
     axum::serve(listener, web::router(app))
         .with_graceful_shutdown(stop_signal())
         .await?;
     sync.abort();
     alert.abort();
+    nightly.abort();
     let _ = sync.await;
     let _ = alert.await;
+    let _ = nightly.await;
     // Folds the write-ahead log into the database file.
     pool.close().await;
     Ok(())
