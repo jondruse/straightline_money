@@ -34,16 +34,11 @@
 }
 .theme-light { color-scheme: light; }
 .theme-dark { color-scheme: dark; }
-.light-gold { --a1: #16191c; --line1: #16191c; --fill1: #ffd95c; }
-.light-violet { --a1: #5b35d5; --line1: #6a45e0; --fill1: #e5deff; }
-.light-magenta { --a1: #b3147c; --line1: #cf2292; --fill1: #ffdcf0; }
-.light-teal { --a1: #0b6e74; --line1: #0f8b92; --fill1: #cdeef0; }
-.light-ink { --a1: #16191c; --line1: #16191c; --fill1: #dfe3e6; }
-.dark-gold { --a2: #ffd24a; --line2: #ffd24a; --fill2: #302b1c; }
-.dark-violet { --a2: #b9a5ff; --line2: #a48bff; --fill2: #28243a; }
-.dark-magenta { --a2: #ff8ed0; --line2: #ff72c4; --fill2: #361f2f; }
-.dark-teal { --a2: #5fd9dc; --line2: #3fcfd3; --fill2: #16302f; }
-.dark-ink { --a2: #eef0f2; --line2: #eef0f2; --fill2: #2b2f33; }
+.accent-gold { --a1: #16191c; --line1: #16191c; --fill1: #ffd95c; --a2: #ffd24a; --line2: #ffd24a; --fill2: #302b1c; }
+.accent-violet { --a1: #5b35d5; --line1: #6a45e0; --fill1: #e5deff; --a2: #b9a5ff; --line2: #a48bff; --fill2: #28243a; }
+.accent-magenta { --a1: #b3147c; --line1: #cf2292; --fill1: #ffdcf0; --a2: #ff8ed0; --line2: #ff72c4; --fill2: #361f2f; }
+.accent-teal { --a1: #0b6e74; --line1: #0f8b92; --fill1: #cdeef0; --a2: #5fd9dc; --line2: #3fcfd3; --fill2: #16302f; }
+.accent-ink { --a1: #16191c; --line1: #16191c; --fill1: #dfe3e6; --a2: #eef0f2; --line2: #eef0f2; --fill2: #2b2f33; }
 
 /* Basics */
 *, *::before, *::after { box-sizing: border-box; }
@@ -848,10 +843,8 @@ legend { padding: 0 0 10px; font-size: 16px; font-weight: 600; }
 .choice:has(:checked) { box-shadow: 0 0 0 2px var(--fg); }
 .choice:has(:focus-visible) { outline: 2px solid var(--a); outline-offset: 4px; }
 .choice input { position: absolute; opacity: 0; pointer-events: none; }
-.swatch { width: 20px; height: 20px; border-radius: 3px; background: var(--shown); box-shadow: 0 0 0 1px var(--ctlh); }
-.swatch.theme-light { --shown: var(--line1); }
-.swatch.theme-dark { --shown: var(--line2); }
-.swatch.light-gold { --shown: #ffc933; }
+.swatch { width: 20px; height: 20px; border-radius: 3px; background: light-dark(var(--line1), var(--line2)); box-shadow: 0 0 0 1px var(--ctlh); }
+.swatch.accent-gold { --line1: #ffc933; }
 
 @media (max-height: 860px) {
   .side { gap: 12px; padding-block: 14px 10px; }

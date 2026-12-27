@@ -54,6 +54,7 @@ cargo test
 - **Data:** Use only made-up data in the repository and in the tests.
 - **Pages:** Each page must operate without JavaScript. Do not load data from other servers. The security policy prevents inline scripts and inline styles.
 - **Look:** Use the colors at the start of `assets/app.css`, which have a light and a dark value. Do not put a color directly in a rule. The accent color is only for the logo, the main number, links, focus and charts. It does not change the colors of bills, of cards and loans, or of savings. Examine a changed page in light and in dark, on a wide and on a narrow screen.
+- **Icons:** If you change an icon, increase the number after `?v=` in `templates/base.html` and `assets/app.webmanifest`. Browsers keep old icons for a long time.
 
 ## Where the code is
 

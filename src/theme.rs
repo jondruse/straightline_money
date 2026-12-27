@@ -1,4 +1,4 @@
-//! How the app looks for one person: light or dark, and the accent color for each.
+//! How the app looks for one person: light or dark, and the accent color.
 
 use sqlx::SqlitePool;
 
@@ -19,24 +19,20 @@ pub const ACCENTS: [(&str, &str); 5] = [
 ];
 
 /// The classes for a page without a person, such as the sign-in page.
-pub const USUAL: &str = "theme-auto light-violet dark-ink";
+pub const USUAL: &str = "theme-auto accent-violet";
 
 #[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow, serde::Deserialize)]
 pub struct Theme {
     #[sqlx(rename = "theme")]
     pub mode: String,
-    #[sqlx(rename = "light_accent")]
-    pub light: String,
-    #[sqlx(rename = "dark_accent")]
-    pub dark: String,
+    pub accent: String,
 }
 
 impl Default for Theme {
     fn default() -> Self {
         Self {
             mode: "auto".into(),
-            light: "violet".into(),
-            dark: "ink".into(),
+            accent: "violet".into(),
         }
     }
 }
@@ -44,10 +40,7 @@ impl Default for Theme {
 impl Theme {
     /// The classes that the styles know.
     pub fn classes(&self) -> String {
-        format!(
-            "theme-{} light-{} dark-{}",
-            self.mode, self.light, self.dark
-        )
+        format!("theme-{} accent-{}", self.mode, self.accent)
     }
 
     /// "Same as this device", for the settings.
@@ -67,14 +60,14 @@ impl Theme {
 
     fn is_known(&self) -> bool {
         let has = |all: &[(&str, &str)], name: &str| all.iter().any(|(known, _)| *known == name);
-        has(&MODES, &self.mode) && has(&ACCENTS, &self.light) && has(&ACCENTS, &self.dark)
+        has(&MODES, &self.mode) && has(&ACCENTS, &self.accent)
     }
 }
 
 /// What the person with this session chose.
 pub async fn of_session(db: &SqlitePool, token: &str) -> sqlx::Result<Theme> {
     let found = sqlx::query_as(
-        "SELECT theme, light_accent, dark_accent FROM users
+        "SELECT theme, accent FROM users
          JOIN sessions ON sessions.user_id = users.id WHERE sessions.token_hash = ?",
     )
     .bind(auth::session_hash(token))
@@ -88,10 +81,9 @@ pub async fn choose(db: &SqlitePool, user: i64, theme: &Theme) -> sqlx::Result<b
     if !theme.is_known() {
         return Ok(false);
     }
-    sqlx::query("UPDATE users SET theme = ?, light_accent = ?, dark_accent = ? WHERE id = ?")
+    sqlx::query("UPDATE users SET theme = ?, accent = ? WHERE id = ?")
         .bind(&theme.mode)
-        .bind(&theme.light)
-        .bind(&theme.dark)
+        .bind(&theme.accent)
         .bind(user)
         .execute(db)
         .await?;

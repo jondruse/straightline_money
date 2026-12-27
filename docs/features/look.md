@@ -16,9 +16,11 @@ Select one of these:
 
 ## The accent color
 
-The accent color is the color of the logo, the main number, links and charts. You can select one color for light and a different one for dark. The colors are gold, violet, magenta, teal, and black and white. The app starts with violet for light, and with black and white for dark.
+The accent color is the color of the logo, the main number, links and charts. The app uses the same color for light and dark, but a lighter shade of it for dark. The colors are gold, violet, magenta, teal, and black and white. The app starts with violet.
 
-If you select gold for light, the logo and the numbers stay black, because gold text is difficult to read on a light page.
+The icon in the browser tab and on the home screen is always violet.
+
+If you select gold, the logo and the numbers are black when the app is light. Gold text is difficult to read on a light page.
 
 The colors of bills, of cards and loans, and of savings do not change.
 

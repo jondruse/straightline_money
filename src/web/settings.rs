@@ -172,17 +172,6 @@ struct LookPage {
     done: String,
 }
 
-impl LookPage {
-    /// The two lists of colors: the name of the field, the title, and the one that is chosen.
-    fn colors(&self) -> [(&'static str, &'static str, &str); 2] {
-        let theme = &self.shell.theme;
-        [
-            ("light", "Color when it’s light", &theme.light),
-            ("dark", "Color when it’s dark", &theme.dark),
-        ]
-    }
-}
-
 pub async fn look_page(
     State(app): AppState,
     Extension(Csrf(csrf)): Token,

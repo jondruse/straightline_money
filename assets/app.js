@@ -221,8 +221,8 @@ document.addEventListener("htmx:sendError", (event) => {
 
 // Shows a new look at once. The form is saved at the same time.
 document.querySelector("[data-look]")?.addEventListener("change", (event) => {
-  const { mode, light, dark } = event.currentTarget.elements;
-  document.documentElement.className = `theme-${mode.value} light-${light.value} dark-${dark.value}`;
+  const { mode, accent } = event.currentTarget.elements;
+  document.documentElement.className = `theme-${mode.value} accent-${accent.value}`;
 });
 
 // A long chart starts at today, with a few days before it.

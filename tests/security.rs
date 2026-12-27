@@ -286,7 +286,7 @@ async fn the_app_can_be_installed() {
     let home = jon.get("/").await;
     assert!(
         home.body
-            .contains(r#"rel="manifest" href="/assets/app.webmanifest""#)
+            .contains(r#"rel="manifest" href="/assets/app.webmanifest?v=3""#)
     );
     let policy = home.headers["content-security-policy"].to_str().unwrap();
     assert!(policy.contains("manifest-src 'self'"));
@@ -295,5 +295,8 @@ async fn the_app_can_be_installed() {
     for icon in manifest["icons"].as_array().unwrap() {
         let page = jon.get(icon["src"].as_str().unwrap()).await;
         assert_eq!(page.status, StatusCode::OK, "{icon}");
+        // The same number everywhere, so browsers don't keep an old icon.
+        let number = icon["src"].as_str().unwrap().split_once('?').unwrap().1;
+        assert_eq!(home.body.matches(number).count(), 3);
     }
 }

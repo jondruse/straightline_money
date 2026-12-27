@@ -11,11 +11,9 @@
     <fieldset><legend>Light or dark</legend>
       <div class="choices">{% for (name, words) in crate::theme::MODES %}<label class="choice"><input type="radio" name="mode" value="{{ name }}"{% if shell.theme.mode == name %} checked{% endif %}>{{ words }}</label>{% endfor %}</div>
     </fieldset>
-    {% for (field, title, chosen) in colors() %}
-    <fieldset><legend>{{ title }}</legend>
-      <div class="choices">{% for (name, words) in crate::theme::ACCENTS %}<label class="choice"><input type="radio" name="{{ field }}" value="{{ name }}"{% if chosen == name %} checked{% endif %}><span class="swatch theme-{{ field }} {{ field }}-{{ name }}"></span>{{ words }}</label>{% endfor %}</div>
+    <fieldset><legend>Color</legend>
+      <div class="choices">{% for (name, words) in crate::theme::ACCENTS %}<label class="choice"><input type="radio" name="accent" value="{{ name }}"{% if shell.theme.accent == name %} checked{% endif %}><span class="swatch accent-{{ name }}"></span>{{ words }}</label>{% endfor %}</div>
     </fieldset>
-    {% endfor %}
     <p class="help">The color is for the logo, the number you look at first, and the charts. Bills, cards and savings keep their own colors.</p>
     <noscript><div class="actions"><button class="btn pri">Save</button></div></noscript>
   </form>

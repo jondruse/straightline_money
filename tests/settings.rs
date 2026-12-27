@@ -165,40 +165,77 @@ async fn a_backup_is_made_every_night_and_old_ones_go() {
 async fn each_person_chooses_how_the_app_looks() {
     let server = Server::start().await;
     let mut jon = server.ready().await;
-    let usual = "class=\"theme-auto light-violet dark-ink\"";
+    let usual = "class=\"theme-auto accent-violet\"";
     assert!(server.browser().get("/sign-in").await.body.contains(usual));
     assert!(jon.get("/plan").await.body.contains(usual));
     let path = "/settings/look";
-    let fields = [("mode", "dark"), ("light", "gold"), ("dark", "teal")];
+    let fields = [("mode", "dark"), ("accent", "teal")];
     jon.submit(path, path, &fields).await.location();
     let page = jon.get("/plan").await.body;
-    assert!(page.contains("class=\"theme-dark light-gold dark-teal\""));
+    assert!(page.contains("class=\"theme-dark accent-teal\""));
     assert!(jon.get("/settings").await.body.contains("Dark"));
 
     // Only names that the styles know get into the page.
-    for (mode, light, dark) in [
-        ("x\" onload=\"x", "gold", "teal"),
-        ("dark", "pink", "teal"),
-        ("dark", "gold", ""),
-    ] {
-        let fields = [("mode", mode), ("light", light), ("dark", dark)];
+    for (mode, accent) in [("x\" onload=\"x", "teal"), ("dark", "pink"), ("dark", "")] {
+        let fields = [("mode", mode), ("accent", accent)];
         let page = jon.submit(path, path, &fields).await;
-        assert_ne!(page.status, StatusCode::SEE_OTHER, "{mode} {light} {dark}");
+        assert_ne!(page.status, StatusCode::SEE_OTHER, "{mode} {accent}");
     }
     let page = jon.get("/plan").await.body;
-    assert!(page.contains("class=\"theme-dark light-gold dark-teal\""));
+    assert!(page.contains("class=\"theme-dark accent-teal\""));
 
     // Someone else in the household starts with the usual look, and so does a signed-out page.
     sqlx::query("INSERT INTO users (username, name, password_hash, created_at) VALUES ('sam', 'Sam', 'x', 0)")
         .execute(&server.app.db)
         .await
         .unwrap();
-    let sam: String = sqlx::query_scalar(
-        "SELECT theme || ' ' || light_accent || ' ' || dark_accent FROM users WHERE username = 'sam'",
-    )
-    .fetch_one(&server.app.db)
-    .await
-    .unwrap();
-    assert_eq!(sam, "auto violet ink");
+    let sam: String =
+        sqlx::query_scalar("SELECT theme || ' ' || accent FROM users WHERE username = 'sam'")
+            .fetch_one(&server.app.db)
+            .await
+            .unwrap();
+    assert_eq!(sam, "auto violet");
     assert!(server.browser().get("/sign-in").await.body.contains(usual));
+}
+
+#[tokio::test]
+async fn one_color_is_left_of_the_two_that_people_had() {
+    let db = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    sqlx::raw_sql("CREATE TABLE users (id INTEGER PRIMARY KEY)")
+        .execute(&db)
+        .await
+        .unwrap();
+    sqlx::raw_sql(include_str!("../migrations/0013_theme.sql"))
+        .execute(&db)
+        .await
+        .unwrap();
+    let before = [
+        ("auto", "violet", "ink", "violet"),
+        ("auto", "gold", "teal", "gold"),
+        ("auto", "violet", "teal", "teal"),
+        ("light", "magenta", "teal", "magenta"),
+        ("dark", "magenta", "teal", "teal"),
+    ];
+    for (mode, light, dark, _) in before {
+        sqlx::query("INSERT INTO users (theme, light_accent, dark_accent) VALUES (?, ?, ?)")
+            .bind(mode)
+            .bind(light)
+            .bind(dark)
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+    sqlx::raw_sql(include_str!("../migrations/0014_one_accent.sql"))
+        .execute(&db)
+        .await
+        .unwrap();
+    let after: Vec<String> = sqlx::query_scalar("SELECT accent FROM users ORDER BY id")
+        .fetch_all(&db)
+        .await
+        .unwrap();
+    assert_eq!(after, before.map(|(_, _, _, kept)| kept));
 }
