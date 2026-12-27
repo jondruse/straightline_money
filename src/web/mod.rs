@@ -52,6 +52,8 @@ use crate::{
 const SESSION_COOKIE: &str = "straightline_session";
 /// Ties a form to a browser before anyone has signed in.
 const VISITOR_COOKIE: &str = "straightline_visitor";
+/// Remembers how far ahead Home looks, on this device.
+const UNTIL_COOKIE: &str = "straightline_until";
 const MAX_FORM_BYTES: usize = 64 * 1024;
 /// Set once the key has been shown, after which no screen shows it again.
 const KEY_SHOWN: &str = "key_shown";
@@ -387,7 +389,7 @@ fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
         .map(|(_, v)| v.to_owned())
 }
 
-/// `value` must be a token made here, or empty.
+/// `value` must be a token or a word from here, or empty.
 fn set_cookie(response: &mut Response, name: &str, value: &str, max_age: Option<i64>, https: bool) {
     let mut text = format!("{name}={value}; Path=/; HttpOnly; SameSite=Lax");
     if let Some(seconds) = max_age {

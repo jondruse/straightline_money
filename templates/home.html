@@ -13,6 +13,7 @@
 <header class="lead"><h1>You’re in, {{ me.name }}</h1><p>Bring in your money. Pick one to start, and add another later if you like.</p></header>
 {% include "_sources.html" %}
 {% else %}
+{% if let Some(l) = left %}{% include "_left.html" %}{% endif %}
 {% if let Some(w) = worth %}<section class="ink forecast">{% call chart::worth(w) %}{% endcall %}<a class="more" href="/net-worth">See by month</a></section>{% endif %}
 <section class="card list" aria-label="Accounts">
   {% for account in accounts %}
@@ -33,22 +34,10 @@
   </div>
 </section>
 {% endif %}
-{% if let Some(w) = week %}
-<section class="card list" aria-labelledby="week">
-  <div class="card-head side-by-side"><div><h2 id="week">Next 7 days</h2>{% if let Some(total) = w.total %}<span class="help">{{ crate::ui::whole(*total) }} going out</span>{% endif %}</div><a href="/calendar">See all</a></div>
-  {% for d in w.due %}
-  <a class="row slim" href="/subscriptions/{{ d.id }}"><span class="look look-{{ d.look }}">{{ crate::ui::icon(d.look, 18, 2.0) }}</span><span class="row-words"><span>{{ d.name }}</span><small>{{ d.day.strftime("%a, %b %-d") }}</small></span><span class="sum">{{ d.price }}</span></a>
-  {% endfor %}
-  {% if let Some((name, left, day)) = w.lowest %}
-  {% if left.minor < 0 %}<a class="note attention inset" href="/calendar">{{ crate::ui::icon("alert", 18, 2.2) }}<span>{{ name }} may be {{ crate::ui::whole(left.size()) }} short on {{ day.strftime("%B %-d") }}</span></a>
-  {% else %}<p class="note done inset">{{ crate::ui::icon("check", 18, 2.2) }}<span>{{ name }} covers it, with {{ crate::ui::whole(*left) }} to spare</span></p>{% endif %}
-  {% endif %}
-</section>
-{% endif %}
 {% if let Some(b) = budget %}{% let flex = b.sums(Part::Flexible) %}
 <section class="card list" aria-labelledby="budget">
   <div class="card-head side-by-side"><h2 id="budget">{{ b.month.strftime("%B") }} budget</h2><a href="/budget">See all</a></div>
-  <div class="cost"><p><b>{{ crate::ui::whole(b.money(flex.remaining().saturating_abs())) }}</b> {% if flex.remaining() < 0 %}over{% else %}left to spend{% endif %}</p><span class="help">{{ crate::ui::whole(b.money(flex.spent)) }} of {{ crate::ui::whole(b.money(flex.planned)) }} spent</span></div>
+  <div class="cost"><p><b>{{ crate::ui::whole(b.money(flex.remaining().saturating_abs())) }}</b> {% if flex.remaining() < 0 %}over{% else %}left for flexible spending{% endif %}</p><span class="help">{{ crate::ui::whole(b.money(flex.spent)) }} of {{ crate::ui::whole(b.money(flex.planned)) }} spent</span></div>
   <div class="bar"><progress{% if flex.remaining() < 0 %} class="over"{% endif %} max="{{ flex.planned.max(1) }}" value="{{ flex.spent.clamp(0, flex.planned.max(1)) }}" aria-label="Flexible spending">{{ b.money(flex.spent) }}</progress></div>
 </section>
 {% endif %}

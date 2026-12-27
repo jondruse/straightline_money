@@ -30,6 +30,8 @@ pub struct Fields {
     kind: String,
     balance: String,
     day: String,
+    /// Where the form was, if that's not the account's page.
+    back: String,
 }
 
 #[derive(Default)]
@@ -203,7 +205,11 @@ pub async fn enter_balance(
         if !accounts::enter_balance(&app.db, id, day, balance).await? {
             return Ok(pages::stale_form());
         }
-        return Ok(Redirect::to(&format!("{PAGE}/{id}")).into_response());
+        let next = match fields.back.as_str() {
+            "home" => "/".into(),
+            _ => format!("{PAGE}/{id}"),
+        };
+        return Ok(Redirect::to(&next).into_response());
     }
     let problems = Problems {
         name: None,

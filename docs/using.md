@@ -7,6 +7,17 @@
 
 SimpleFIN gives Straightline a link that can read your balances and transactions, and can't move money. Straightline encrypts that link with the key in `STRAIGHTLINE_KEY_FILE`.
 
+## Left to spend
+
+Home starts with what's left to spend: the money in your checking accounts, minus what will leave them before your next payday. You can switch it to the end of the month. The sum is shown, so you can check it:
+
+- **Bills and subscriptions** that checking pays. Those on a credit card are listed too, but only the card payment is taken out, so nothing counts twice.
+- **Card payments** at their usual size, if they come before payday. Anything else you owe on cards is shown, but not taken out.
+- **Savings**: regular transfers, and a daily share for each goal that has a date. A goal whose account already gets regular transfers isn't taken out again. A checking account that holds a goal's money doesn't count as spending money.
+- **Pay** only counts when you look past payday, and only once it's due to arrive. If bills would come before the pay, Home shows the lowest amount on the way.
+
+Amounts that change are estimates from the last few. Everyday spending isn't taken out, because that's what the number is for.
+
 ## Subscriptions and bills
 
 Straightline finds charges that repeat every week, two weeks, month, three months or year, including bills with a different amount each time. Subscriptions asks you to check the list, then tells you about new ones, higher prices, missed charges, yearly renewals, services that overlap, and charges after you cancel. You can add free trials by hand.

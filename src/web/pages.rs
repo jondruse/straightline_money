@@ -6,15 +6,19 @@ use axum::{
     response::{Html, IntoResponse, Response},
 };
 
-use jiff::{ToSpan, civil::Date};
+use jiff::civil::Date;
 use serde::Deserialize;
 
-use super::{AppState, Csrf, Me, Result, Token, address::Address, render, spending, worth};
+use super::{
+    AppState, Csrf, Me, Result, Token, UNTIL_COOKIE, address::Address, cookie, is_https, render,
+    set_cookie, spending, worth,
+};
 use crate::{
     accounts::{self, Listed},
     auth::User,
     budget::{self, Books, Budget, Part},
-    forecast, household as people,
+    household as people,
+    left::{self, Left, Until},
     money::Money,
     recurring,
     recurring::Flag,
@@ -59,6 +63,7 @@ struct Home {
     shell: Shell,
     me: User,
     today: String,
+    day: Date,
     accounts: Vec<Listed>,
     needs_someone: bool,
     imported: Imported,
@@ -69,75 +74,14 @@ struct Home {
     worth: Option<worth::Card>,
     /// This month's spending next to last month's.
     spending: Option<spending::Card>,
-    /// What is due in the next week.
-    week: Option<Week>,
+    /// What is coming, and what is left to spend after it.
+    left: Option<Left>,
     /// Flexible spending this month, if there is a budget.
     budget: Option<Budget>,
     /// The month to set a first budget for, if there is none.
     to_plan: Option<Date>,
     /// The latest price increase that nobody has dealt with.
     went_up: Option<Increase>,
-}
-
-struct Week {
-    due: Vec<Due>,
-    /// All of it together, unless the currencies differ.
-    total: Option<Money>,
-    /// The account that will hold the least, and how much.
-    lowest: Option<(String, Money, Date)>,
-}
-
-struct Due {
-    id: i64,
-    name: String,
-    look: String,
-    price: String,
-    day: Date,
-}
-
-impl Week {
-    async fn load(app: &super::App, items: &[recurring::Item]) -> Result<Option<Self>> {
-        let today = today();
-        let end = today.saturating_add(7.days());
-        let mut due = Vec::new();
-        let mut total: Option<Money> = None;
-        let mut same_currency = true;
-        for item in items {
-            for day in item.due(today, end) {
-                due.push(Due {
-                    id: item.id,
-                    name: item.name.clone(),
-                    look: item.look().to_owned(),
-                    price: item.price(),
-                    day,
-                });
-                let sum = total.get_or_insert(item.money(0));
-                same_currency &= sum.currency == item.currency;
-                sum.minor = sum.minor.saturating_add(item.cents());
-            }
-        }
-        if due.is_empty() {
-            return Ok(None);
-        }
-        due.sort_by_key(|d| d.day);
-        let accounts = forecast::load(&app.db, items, today, end).await?;
-        let lowest = accounts.iter().filter_map(|a| {
-            let (day, minor) = a.lowest(today, end)?;
-            Some((
-                a.kind != accounts::Kind::Checking || minor >= 0,
-                a,
-                day,
-                minor,
-            ))
-        });
-        // One that runs out comes first. Otherwise it's the one that pays for most things.
-        let lowest = lowest.min_by_key(|(is_fine, ..)| *is_fine);
-        Ok(Some(Self {
-            due,
-            total: total.filter(|_| same_currency),
-            lowest: lowest.map(|(_, a, day, minor)| (a.name.clone(), a.money(minor), day)),
-        }))
-    }
 }
 
 struct Increase {
@@ -156,6 +100,13 @@ pub struct Imported {
     skipped: usize,
 }
 
+/// How far ahead to look, if someone just chose it.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub struct Ahead {
+    until: String,
+}
+
 pub async fn home(
     State(app): AppState,
     Extension(me): Me,
@@ -163,7 +114,11 @@ pub async fn home(
     headers: HeaderMap,
     Query(imported): Query<Imported>,
     Query(asked): Query<worth::Asked>,
+    Query(ahead): Query<Ahead>,
 ) -> Result {
+    let chosen = Until::from_name(&ahead.until);
+    let known = cookie(&headers, UNTIL_COOKIE).and_then(|name| Until::from_name(&name));
+    let until = chosen.or(known).unwrap_or_default();
     let everything = Filter::default();
     let mut recent = transactions::list(&app.db, &everything).await?;
     recent.truncate(5);
@@ -182,13 +137,14 @@ pub async fn home(
             _ => None,
         })
     });
+    let left = left::load(&app.db, &items, today(), until).await?;
     let books = Books::load(&app.db, today()).await?;
     let budget = books.month(budget::first(today()));
     let next = budget::month_to_plan(today());
-    render(Home {
+    let mut response = render(Home {
         worth: worth::card(&app, &asked, "/").await?,
         spending: spending::card(&app).await?,
-        week: Week::load(&app, &items).await?,
+        left,
         to_plan: books.number(next).is_none().then_some(next),
         budget: Some(budget).filter(|b| b.number.is_some()),
         went_up: increases.max_by_key(|i| i.day),
@@ -200,10 +156,17 @@ pub async fn home(
         imported,
         shell: Shell::load(&app, &headers, csrf).await?,
         me,
+        day: today(),
         today: jiff::ZonedDateTime::now()
             .strftime("%A, %B %-d")
             .to_string(),
-    })
+    })?;
+    if let Some(until) = chosen {
+        const YEAR: i64 = 365 * 24 * 60 * 60;
+        let https = is_https(&headers);
+        set_cookie(&mut response, UNTIL_COOKIE, until.name(), Some(YEAR), https);
+    }
+    Ok(response)
 }
 
 #[derive(Template)]

@@ -15,6 +15,7 @@ pub mod goals;
 pub mod household;
 pub mod import;
 pub mod key;
+pub mod left;
 pub mod money;
 pub mod nightly;
 pub mod recurring;

@@ -25,6 +25,8 @@ pub enum Reason {
     Bill(i64),
     Income,
     Transfer,
+    /// A payment to a credit card that is in Straightline too.
+    CardPayment,
 }
 
 /// Money that is expected to come in or go out, or that already did.
@@ -262,15 +264,17 @@ fn regular(rows: &[(Date, Row)], known: Date, until: Date) -> Regular {
             let last = &chain[chain.len() - 1];
             let make = |day, cents: i64, about| {
                 let row = group.iter().find(|(_, r)| r.id == last.id);
-                let (name, is_transfer) = row.map_or((String::new(), false), |(_, r)| {
-                    (categories::payee_stem(&r.description), r.is_transfer)
-                });
+                let name = row.map(|(_, r)| categories::payee_stem(&r.description));
+                let is_transfer = row.is_some_and(|(_, r)| r.is_transfer);
+                let pays_card = !comes_in && row.is_some_and(|(_, r)| r.to_card);
                 Move {
                     day,
                     minor: if comes_in { cents } else { -cents },
-                    name,
+                    name: name.unwrap_or_default(),
                     look: if is_transfer { "transfer" } else { "income" }.into(),
-                    reason: if is_transfer {
+                    reason: if pays_card {
+                        Reason::CardPayment
+                    } else if is_transfer {
                         Reason::Transfer
                     } else {
                         Reason::Income

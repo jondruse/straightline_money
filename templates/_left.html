@@ -1,0 +1,38 @@
+{% macro upcoming(c) %}{% if let Some(id) = c.item %}<a class="row slim" href="/subscriptions/{{ id }}">{% else %}<div class="row slim">{% endif %}<span class="look look-{{ c.look }}">{{ crate::ui::icon(c.look, 18, 2.0) }}</span><span class="row-words"><span>{{ c.name }}</span><small>{% if c.day < day %}Expected {% endif %}{{ c.day.strftime("%a, %b %-d") }}{% if let Some(words) = c.aside %}, {{ words }}{% endif %}</small></span><span class="sum{% if c.amount.minor > 0 %} plus{% endif %}{% if c.aside.is_some() %} aside{% endif %}">{% if c.about %}~{% endif %}{% if c.amount.minor > 0 %}+{% endif %}{{ c.amount.size() }}</span>{% if c.item.is_some() %}</a>{% else %}</div>{% endif %}{% endmacro %}
+<section class="ink forecast" aria-labelledby="left">
+  <div class="forecast-head">
+    {% if let Some(s) = l.sum %}
+    <div class="total"><h2 class="ink-label" id="left">{% if s.safe() < 0 %}Short{% else %}Left to spend{% endif %} {% if l.until == Until::Payday %}before payday{% else %}this month{% endif %}</h2><b>{{ crate::ui::whole(l.money(s.safe().saturating_abs())) }}</b><span>{% if let Some(a_day) = l.a_day() %}About {{ crate::ui::whole(*a_day) }} a day through {{ l.end.strftime("%A, %B %-d") }}{% else %}Through {{ l.end.strftime("%A, %B %-d") }}{% endif %}</span></div>
+    {% else %}
+    <div class="total"><h2 class="ink-title" id="left">What’s left to spend</h2><span>Add what’s in checking today, and Straightline takes out what’s coming.</span></div>
+    {% endif %}
+    {% if l.sum.is_some() && l.payday.is_some() %}<nav class="seg" aria-label="How far ahead"><a href="/?until=payday"{% if l.until == Until::Payday %} aria-current="true"{% endif %}>Next payday</a><a href="/?until=month"{% if l.until == Until::Month %} aria-current="true"{% endif %}>End of month</a></nav>{% endif %}
+  </div>
+  {% for (id, name) in l.unknown %}
+  <form class="ask" method="post" action="/accounts/{{ id }}/balance"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><input type="hidden" name="day" value="{{ day }}"><input type="hidden" name="back" value="home"><label for="balance-{{ id }}">{% if l.sum.is_some() %}{{ name }} isn’t counted yet. What’s in it today?{% else %}What’s in {{ name }} today?{% endif %}</label><input class="in" id="balance-{{ id }}" name="balance" inputmode="decimal" autocomplete="off" placeholder="0.00" required><button class="btn">Save</button></form>
+  {% endfor %}
+  {% if let Some(s) = l.sum %}
+  {% if let Some((low, minor)) = s.lowest %}<p class="note attention">{{ crate::ui::icon("alert", 18, 2.2) }}<span>{% if *minor < 0 %}Bills would take you {{ crate::ui::whole(l.money(minor.saturating_abs())) }} below zero on {{ low.strftime("%B %-d") }}, before more money comes in.{% else %}You’d be down to this on {{ low.strftime("%B %-d") }}, before more money comes in. By the end it’s {{ crate::ui::whole(l.money(s.left)) }}.{% endif %}</span></p>{% endif %}
+  <dl class="adds-up">
+    <div><dt>In {{ s.accounts.join(" and ") }}{% if let Some(old) = s.old %} on {{ old.strftime("%B %-d") }}{% endif %}</dt><dd>{{ l.money(s.held) }}</dd></div>
+    {% for line in s.lines %}<div><dt>{{ line.words }}{% if line.about %} <small>estimate</small>{% endif %}</dt><dd>{% if line.minor > 0 %}+{% endif %}{{ l.money(line.minor) }}</dd></div>{% endfor %}
+    <div class="answer"><dt>Left{% if s.lowest.is_some() %} at the end{% endif %}</dt><dd>{{ l.money(s.left) }}</dd></div>
+  </dl>
+  <div class="ink-note stack-small">
+    {% if l.payday.is_none() %}<p>No regular pay was found yet, so this looks to the end of the month.</p>{% endif %}
+    {% if let Some(pay) = s.late_pay %}<p>{{ pay.name }} was expected on {{ pay.day.strftime("%B %-d") }}. It counts once it arrives.</p>{% endif %}
+    {% if let Some(old) = s.old %}<p>The newest data is from {{ old.strftime("%B %-d") }}, so what happened since then is a guess.</p>{% endif %}
+    {% if l.owed > 0 %}<p>You owe {{ crate::ui::whole(l.money(l.owed)) }} on cards. {% if l.pays_card %}Only the payment above is taken out, not all of it.{% else if let Some(m) = l.later_card %}The next payment, {{ crate::ui::whole(l.money(m.minor.saturating_abs())) }} around {{ m.day.strftime("%B %-d") }}, comes later, so it isn’t taken out.{% else %}No regular card payment was found, so nothing is taken out for it.{% endif %}</p>{% endif %}
+    {% if !l.kept.is_empty() %}<p>{{ l.kept.join(" and ") }} isn’t counted, because it’s for a goal.</p>{% endif %}
+    {% if let Some(b) = budget %}{% let flex = b.sums(Part::Flexible) %}<p>This is the cash you have. Your <a href="/budget">{{ b.month.strftime("%B") }} budget</a> is the plan you set, with {{ crate::ui::whole(b.money(flex.remaining().saturating_abs())) }} {% if flex.remaining() < 0 %}overspent{% else %}left{% endif %}. The lower one is the safer guide.</p>{% endif %}
+  </div>
+  {% endif %}
+</section>
+{% if !l.coming.is_empty() %}
+<section class="card list" aria-labelledby="coming">
+  <div class="card-head side-by-side"><h2 id="coming">Coming up</h2><a href="/calendar">Calendar</a></div>
+  {% for c in l.coming.iter().take(8) %}{% call upcoming(c) %}{% endcall %}{% endfor %}
+  {% if l.coming.len() > 8 %}<details class="rest"><summary>Show {{ l.coming.len() - 8 }} more</summary>{% for c in l.coming.iter().skip(8) %}{% call upcoming(c) %}{% endcall %}{% endfor %}</details>{% endif %}
+  {% if l.has_card_bills() %}<p class="card-foot help">Bills on a card count when you pay the card, so they aren’t taken out twice.</p>{% endif %}
+</section>
+{% endif %}
