@@ -7,12 +7,13 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use straightline::{auth, banner, config::Config, db, key::Key, web};
+use straightline::{auth, banner, config::Config, db, demo, key::Key, web};
 use tokio::net::TcpListener;
 
 const HELP: &str = "\
 straightline                            Run the server
 straightline reset-password <username>  Set a new password and sign that person out everywhere
+straightline demo                       Add a made-up household to a database without accounts
 straightline healthcheck                Exit with 0 if the server is answering
 straightline --version                  Print the version
 
@@ -41,6 +42,7 @@ async fn run() -> Result<()> {
     match args[..] {
         [] => serve(Config::from_env()?).await,
         ["reset-password", username] => reset_password(Config::from_env()?, username).await,
+        ["demo"] => add_demo(Config::from_env()?).await,
         ["healthcheck"] => healthcheck(&Config::from_env()?),
         ["--version"] => {
             println!("straightline {}", env!("CARGO_PKG_VERSION"));
@@ -109,6 +111,14 @@ async fn reset_password(config: Config, username: &str) -> Result<()> {
         "nobody here has the username {username}"
     );
     println!("Password changed. {username} is signed out everywhere.");
+    Ok(())
+}
+
+async fn add_demo(config: Config) -> Result<()> {
+    let pool = db::open(&config).await?;
+    let added = demo::fill(&pool, jiff::ZonedDateTime::now().date()).await?;
+    println!("Added a made-up household with {added} transactions.");
+    pool.close().await;
     Ok(())
 }
 

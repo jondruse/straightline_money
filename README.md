@@ -67,6 +67,12 @@ You need Rust and nothing else. This runs the server on port 8080, with its file
 cargo run
 ```
 
+To fill a new copy with a made-up household, run this before or after creating a login. It refuses if there are accounts already:
+
+```bash
+cargo run -- demo
+```
+
 CI runs these three, and all must pass:
 
 ```bash
@@ -83,7 +89,9 @@ cargo test
 
 - Every route goes through `src/web/mod.rs`. Anything that isn't a plain read needs a form token, and everything in the `private` router needs a login.
 - Change the database by adding a file to `migrations`. Never edit one that has been released.
-- Use only synthetic data in tests.
+- Money is always `money::Money`: whole cents and a currency code, never a floating point number.
+- Providers add transactions only through `import::import`, which removes duplicates and keeps the original records.
+- Use only synthetic data in the repository and tests.
 
 ## Third-party files
 
