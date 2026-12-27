@@ -1,4 +1,4 @@
-//! Balances by hand, net worth and spending over time.
+//! Balances by hand, deleted accounts, income, net worth and spending.
 
 mod common;
 
@@ -6,7 +6,16 @@ use axum::http::StatusCode;
 use common::{Browser, Server};
 use jiff::{ToSpan, civil::Date};
 use sqlx::SqlitePool;
-use straightline::{accounts, demo, money::Currency, months, spending::Spending, worth};
+use straightline::{
+    accounts, demo,
+    income::{self, Why},
+    money::Currency,
+    months,
+    plan::Plan,
+    recurring,
+    spending::Spending,
+    worth,
+};
 
 fn today() -> Date {
     jiff::ZonedDateTime::now().date()
@@ -15,8 +24,12 @@ fn today() -> Date {
 async fn add(jon: &mut Browser, name: &str, kind: &str, balance: &str) {
     let fields = [("name", name), ("kind", kind), ("balance", balance)];
     let page = jon.submit("/accounts/new", "/accounts/new", &fields).await;
-    assert_eq!(page.location(), "/accounts");
+    let to = page.location();
+    // A loan has more to fill in, on the plan.
+    assert!(to == "/accounts" || (kind == "mortgage" && to.starts_with("/plan?edit=")));
 }
+
+const SURE: [(&str, &str); 1] = [("sure", "yes")];
 
 async fn held(db: &SqlitePool, name: &str) -> Option<i64> {
     let all = accounts::list_all(db).await.unwrap();
@@ -98,9 +111,26 @@ async fn an_imported_account_gets_a_balance_by_hand() {
     let path = format!("/accounts/1/balance/{five}/delete");
     jon.submit("/accounts/1", &path, &[]).await.location();
     assert_eq!(held(db, "My Checking").await, None);
-    // It has transactions, so it can't be deleted by accident.
+    // Only the page that says what goes away can delete it.
     let page = jon.submit("/accounts/1", "/accounts/1/delete", &[]).await;
     assert_eq!(page.status, StatusCode::FORBIDDEN);
+    let page = jon.get("/accounts/1/delete").await.body;
+    assert!(page.contains("Delete My Checking?") && page.contains("2 transactions, with"));
+    assert!(!page.contains("the next sync"));
+    let gone = jon.submit("/accounts/1/delete", "/accounts/1/delete", &SURE);
+    assert_eq!(gone.await.location(), "/accounts");
+    for table in ["accounts", "transactions", "imported_records", "balances"] {
+        let count = format!("SELECT COUNT(*) FROM {table}");
+        let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(count))
+            .fetch_one(db)
+            .await
+            .unwrap();
+        assert_eq!(count, 0, "{table}");
+    }
+    assert_eq!(
+        jon.get("/accounts/1/delete").await.status,
+        StatusCode::NOT_FOUND
+    );
 }
 
 #[tokio::test]
@@ -158,7 +188,9 @@ async fn accounts_can_be_added_by_hand() {
             .body
             .contains("Lake &#60;house&#62;")
     );
-    let gone = jon.submit("/accounts/1", "/accounts/1/delete", &[]).await;
+    let gone = jon
+        .submit("/accounts/1/delete", "/accounts/1/delete", &SURE)
+        .await;
     assert_eq!(gone.location(), "/accounts");
     assert_eq!(jon.get("/accounts/1").await.status, StatusCode::NOT_FOUND);
 }
@@ -185,65 +217,154 @@ async fn a_banks_balance_cannot_be_changed_by_hand() {
     assert_eq!(page.status, StatusCode::FORBIDDEN);
     let path = format!("/accounts/1/balance/{now}/delete");
     jon.submit("/accounts/1", &path, &[]).await;
-    let page = jon.submit("/accounts/1", "/accounts/1/delete", &[]).await;
-    assert_eq!(page.status, StatusCode::FORBIDDEN);
     assert_eq!(held(db, "Synced").await, Some(10_000));
 }
 
 #[tokio::test]
-async fn spending_adds_up_by_month_and_category() {
+async fn deleting_an_account_leaves_no_loose_ends() {
     let server = Server::start().await;
     let db = &server.app.db;
     let mut jon = server.ready().await;
-    let empty = jon.get("/spending").await;
-    assert!(empty.body.contains("Nothing to show yet"));
     demo::fill(db, today()).await.unwrap();
+    recurring::confirm(db).await.unwrap();
+    let id = async |name: &str| -> i64 {
+        let all = accounts::list(db).await.unwrap();
+        all.iter().find(|a| a.name == name).unwrap().id
+    };
+    let names = async || -> Vec<String> {
+        let all = recurring::load(db).await.unwrap();
+        all.into_iter().map(|i| i.name).collect()
+    };
+    let card = id("Cash Back Card").await;
+    let page = jon.get(&format!("/accounts/{card}/delete")).await.body;
+    assert!(page.contains("StreamBox") && !page.contains("City Water"));
+    assert!(names().await.contains(&"StreamBox".into()));
+    assert!(accounts::delete(db, card).await.unwrap());
+    let left = names().await;
+    assert!(!left.contains(&"StreamBox".into()) && left.contains(&"City Water".into()));
+    // The other half of its payments is only money that left now.
+    let alone: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM transactions WHERE is_transfer = 1 AND transfer_with IS NULL",
+    )
+    .fetch_one(db)
+    .await
+    .unwrap();
+    assert_eq!(alone, 0);
 
+    let savings = id("Emergency Savings").await;
+    let page = jon.get(&format!("/accounts/{savings}/delete")).await.body;
+    assert!(page.contains("What you saved for Emergency fund"));
+    assert!(accounts::delete(db, savings).await.unwrap());
+    let house = id("House").await;
+    let page = jon.get(&format!("/accounts/{house}/delete")).await.body;
+    assert!(page.contains("The property value of Home Loan"));
+    for name in ["House", "Home Loan", "Everyday Checking"] {
+        assert!(accounts::delete(db, id(name).await).await.unwrap());
+        for path in [
+            "/plan",
+            "/overview",
+            "/recurring",
+            "/income",
+            "/goals",
+            "/calendar",
+        ] {
+            assert_eq!(jon.get(path).await.status, StatusCode::OK, "{name} {path}");
+        }
+    }
+    assert!(!accounts::delete(db, card).await.unwrap());
+}
+
+#[tokio::test]
+async fn spending_adds_up() {
+    let server = Server::start().await;
+    let db = &server.app.db;
+    let mut jon = server.ready().await;
+    demo::fill(db, today()).await.unwrap();
     let spending = Spending::load(db).await.unwrap();
     let start = months::first(today()).saturating_sub(1.month());
     let end = start.last_of_month();
-    let total = spending.spent(start, end, None);
-    assert!(spending.recurring(start, end) > 100_000);
-    assert!(total > 50_000, "{total}");
-    let parts = spending.by_category(start, end);
-    assert_eq!(parts.iter().map(|p| p.1).sum::<i64>(), total);
-    for (id, minor) in &parts {
-        assert_eq!(spending.spent(start, end, Some(*id)), *minor);
-    }
-    // Card payments and moves between accounts are neither spent nor earned.
-    let (moved, all): (i64, i64) = sqlx::query_as(
-        "SELECT COALESCE(SUM(amount) FILTER (WHERE is_transfer), 0), SUM(amount)
-         FROM transactions JOIN accounts ON accounts.id = account_id
-             AND accounts.kind <> 'mortgage'
-         WHERE day BETWEEN ? AND ?",
+    // Card payments, moves between accounts and recurring payments aren't part of it.
+    let expected: i64 = sqlx::query_scalar(
+        "SELECT -SUM(transactions.amount) FROM transactions JOIN accounts ON accounts.id = transactions.account_id
+             AND accounts.kind NOT IN ('mortgage', 'loan')
+         LEFT JOIN recurring ON recurring.id = transactions.recurring_id
+         WHERE transactions.day BETWEEN ? AND ? AND is_transfer = 0 AND transactions.amount < 0
+             AND recurring.state IS NOT 'active'",
     )
     .bind(start.to_string())
     .bind(end.to_string())
     .fetch_one(db)
     .await
     .unwrap();
-    assert_eq!(
-        spending.came_in(start, end) - spending.recurring(start, end) - total,
-        all - moved
-    );
-
-    let month = start.strftime("%Y-%m");
-    let page = jon.get(&format!("/spending?month={month}")).await;
-    assert!(page.body.contains(&spending.money(total).to_string()));
-    let id = parts[0].0.unwrap();
-    let one = jon
-        .get(&format!("/spending?month={month}&category={id}"))
-        .await;
-    assert!(one.body.contains(&spending.money(parts[0].1).to_string()));
+    assert!(expected > 50_000);
+    assert_eq!(spending.spent(start, end), expected);
     let home = jon.get("/overview?range=1y").await;
-    assert!(home.body.contains("Spending in "));
-    // Anything else in the address is ignored.
-    for path in [
-        "/spending?month=1800-01&category=none",
-        "/spending?month=x&category=999",
-        "/net-worth?range=all",
-        "/net-worth?range=x",
-    ] {
+    assert!(home.body.contains("Spending in ") && !home.body.contains("/spending"));
+    assert_eq!(jon.get("/spending").await.status, StatusCode::NOT_FOUND);
+    for path in ["/net-worth?range=all", "/net-worth?range=x"] {
         assert_eq!(jon.get(path).await.status, StatusCode::OK, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn income_is_the_same_as_in_the_plan() {
+    let server = Server::start().await;
+    let db = &server.app.db;
+    let mut jon = server.ready().await;
+    assert!(
+        jon.get("/income")
+            .await
+            .body
+            .contains("Nothing to show yet")
+    );
+    demo::fill(db, today()).await.unwrap();
+    let load = async || {
+        let plan = Plan::load(db, today()).await.unwrap();
+        let periods = income::periods(db, &plan).await.unwrap();
+        for period in &periods {
+            let (same, ..) = plan.from(Some(period.start));
+            assert_eq!((same.end, same.came_in()), (period.end, period.total.minor));
+        }
+        periods
+    };
+    let periods = load().await;
+    assert!(periods.len() > 4);
+    assert_eq!(periods[0].total.minor, 420_000);
+    let pay = &periods[0].income[0];
+    assert_eq!((pay.payee.as_str(), &pay.why), ("Paycheck", &None));
+    // Interest stays in savings, which the plan doesn't spend from.
+    let mut others = periods.iter().flat_map(|p| &p.others);
+    assert!(others.any(|d| d.payee == "Interest" && d.why == Some(Why::Elsewhere)));
+
+    let page = jon.get("/income").await.body;
+    assert!(page.contains("This pay period, ") && page.contains("+$4,200.00"));
+    let id = periods[1].income[0].id;
+    let sum = |all: &[income::Period]| all.iter().map(|p| p.total.minor).sum::<i64>();
+    let all = sum(&periods);
+    let path = format!("/transactions/{id}");
+    assert!(page.contains(&format!("{path}?back=%2Fincome")));
+    // A person can say that it's no income, and that it is one after all.
+    let shopping: i64 = sqlx::query_scalar("SELECT id FROM categories WHERE look = 'shopping'")
+        .fetch_one(db)
+        .await
+        .unwrap();
+    let refund = shopping.to_string();
+    for (category, why) in [
+        ("transfer", Some(Why::Transfer)),
+        (refund.as_str(), Some(Why::Refund("Shopping".into()))),
+        ("none", None),
+    ] {
+        let fields = [("category", category), ("back", "/income")];
+        let saved = jon.submit(&path, &path, &fields).await;
+        assert_eq!(saved.location(), "/income");
+        let after = load().await;
+        let mut found = after.iter().flat_map(|p| p.income.iter().chain(&p.others));
+        assert_eq!(found.find(|d| d.id == id).unwrap().why, why);
+        let less = if why.is_some() { 420_000 } else { 0 };
+        assert_eq!(sum(&after), all - less);
+    }
+    for odd in ["0", "2", "99", "x"] {
+        let page = jon.get(&format!("/income?page={odd}")).await;
+        assert_eq!(page.status, StatusCode::OK, "{odd}");
     }
 }

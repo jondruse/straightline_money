@@ -23,7 +23,7 @@ const SOURCE: Source = Source {
 const DAYS: i64 = 90;
 
 /// Name, bank, kind, and today's balance in cents.
-const ACCOUNTS: [(&str, Option<&str>, Kind, i64); 7] = [
+const ACCOUNTS: [(&str, Option<&str>, Kind, i64); 8] = [
     (
         "Everyday Checking",
         Some("First Prairie Bank"),
@@ -61,6 +61,12 @@ const ACCOUNTS: [(&str, Option<&str>, Kind, i64); 7] = [
         -22_500_000,
     ),
     ("House", None, Kind::Property, 39_000_000),
+    (
+        "Car Loan",
+        Some("Lakeshore Credit Union"),
+        Kind::Loan,
+        -1_184_000,
+    ),
 ];
 const CHECKING: usize = 0;
 const EMERGENCY: usize = 1;
@@ -68,9 +74,11 @@ const JOINT: usize = 2;
 const CASH_BACK: usize = 3;
 const TRAVEL: usize = 4;
 const LOAN: usize = 5;
+const HOUSE: usize = 6;
+const CAR: usize = 7;
 
 /// What the household has taught it so far. The books and the hardware store are still open.
-const RULES: [(&str, &str); 26] = [
+const RULES: [(&str, &str); 27] = [
     ("Corner Market", "groceries"),
     ("Green Basket", "groceries"),
     ("Corner Coffee", "dining"),
@@ -93,6 +101,7 @@ const RULES: [(&str, &str); 26] = [
     ("Internet", "utilities"),
     ("City Water", "utilities"),
     ("Home Loan Payment", "housing"),
+    ("Car Loan Payment", "transportation"),
     ("Little Oaks Childcare", "kids"),
     ("Prairie Mutual Insurance", "insurance"),
     ("Paycheck", "income"),
@@ -203,6 +212,26 @@ pub async fn fill(db: &SqlitePool, today: Date) -> Result<usize> {
         };
         goals::save(db, None, &goal).await?;
     }
+    for (loan, rate) in [(LOAN, 700), (CAR, 589)] {
+        let id = sqlx::query_scalar("SELECT id FROM accounts WHERE provider_id = ?")
+            .bind(format!("demo-account-{loan}"))
+            .fetch_one(db)
+            .await?;
+        let details = CardPlan {
+            extra: if loan == CAR { 5_000 } else { 0 },
+            rate: Some(rate),
+            ..CardPlan::default()
+        };
+        plan::choose_card(db, today.checked_sub(DAYS.days())?, id, details).await?;
+    }
+    sqlx::query(
+        "UPDATE accounts SET property_id = (SELECT id FROM accounts WHERE name = ?)
+         WHERE provider_id = ?",
+    )
+    .bind(ACCOUNTS[HOUSE].0)
+    .bind(format!("demo-account-{LOAN}"))
+    .execute(db)
+    .await?;
     // The other card shows what it looks like before anyone fills this in.
     let card = sqlx::query_scalar("SELECT id FROM accounts WHERE provider_id = ?")
         .bind(format!("demo-account-{CASH_BACK}"))
@@ -237,7 +266,7 @@ const HABITS: [(usize, &str, u64, i64, i64); 14] = [
 ];
 
 /// Monthly bills: account, merchant, days since the last one, and the amount in cents.
-const MONTHLY: [(usize, &str, i64, i64); 11] = [
+const MONTHLY: [(usize, &str, i64, i64); 12] = [
     (CASH_BACK, "Ironworks Gym", 24, 4_500),
     (CASH_BACK, "StreamBox", 3, 1_799),
     (CASH_BACK, "Tunewave Family", 18, 1_699),
@@ -249,6 +278,7 @@ const MONTHLY: [(usize, &str, i64, i64); 11] = [
     (CHECKING, "Little Oaks Childcare", 21, 195_000),
     (CHECKING, "Prairie Mutual Insurance", 16, 34_200),
     (CHECKING, "City Water", 13, 7_650),
+    (CHECKING, "Car Loan Payment", 27, 31_500),
 ];
 
 fn entries(today: Date) -> Result<Vec<Entry>> {
@@ -296,6 +326,9 @@ fn entries(today: Date) -> Result<Vec<Entry>> {
             if account == CHECKING && name == "Home Loan Payment" {
                 add(LOAN, day, cents, "Payment received");
                 add(LOAN, day, -131_250, "Interest");
+            }
+            if account == CHECKING && name == "Car Loan Payment" {
+                add(CAR, day, cents, "Payment received");
             }
         }
     }

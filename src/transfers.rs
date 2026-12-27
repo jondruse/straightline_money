@@ -1,7 +1,8 @@
 //! Moves between the household's own accounts, including card payments. Money that only
 //! changes pockets is neither spending nor income.
 //!
-//! Loans are different: paying one counts as spending, so nothing here touches them.
+//! Loans are different: paying one isn't a transfer (see `loans`). But money from a credit line,
+//! such as a HELOC, is no income, so moving it to another account is a transfer.
 
 use sqlx::{Sqlite, SqliteConnection};
 
@@ -11,7 +12,7 @@ const DAYS_APART: i64 = 5;
 /// An equal amount isn't enough, because a $20 lunch and a $20 gift can fall on one day.
 /// One half has to sound like a transfer too.
 fn sounds_like_a_transfer(description: &str, other_account: &str) -> bool {
-    const WORDS: [&str; 9] = [
+    const WORDS: [&str; 11] = [
         "transfer",
         "xfer",
         "payment",
@@ -21,6 +22,8 @@ fn sounds_like_a_transfer(description: &str, other_account: &str) -> bool {
         "auto pay",
         "epay",
         "thank you",
+        "advance",
+        "heloc",
     ];
     let text = description.to_lowercase();
     let account = other_account.to_lowercase();
@@ -49,7 +52,7 @@ fn pairs() -> sqlx::QueryBuilder<Sqlite> {
          JOIN accounts ia ON ia.id = i.account_id
          WHERE o.amount < 0 AND o.gone_at IS NULL AND i.gone_at IS NULL
              AND oa.tracked = 1 AND ia.tracked = 1
-             AND oa.kind NOT IN ('loan', 'mortgage', 'property')
+             AND (oa.kind NOT IN ('loan', 'mortgage', 'property') OR oa.is_credit_line = 1)
              AND ia.kind NOT IN ('loan', 'mortgage', 'property')
              AND abs(julianday(i.day) - julianday(o.day)) <= ",
     );

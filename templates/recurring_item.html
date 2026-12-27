@@ -19,6 +19,7 @@
         {% if let Some(day) = i.next(today) %}<div><dt>Next charge</dt><dd>{{ day.strftime("%B %-d, %Y") }}</dd></div>{% endif %}
         {% if let Some(day) = i.cancelled_on %}<div><dt>Cancelled</dt><dd>{{ day.strftime("%B %-d, %Y") }}</dd></div>{% endif %}
         {% if let Some(a) = i.account %}<div><dt>Paid from</dt><dd>{{ a.1 }}</dd></div>{% endif %}
+        {% if let Some(l) = i.loan %}<div><dt>Pays off</dt><dd><a href="/plan#card-{{ l.0 }}-part">{{ l.1 }}</a></dd></div>{% endif %}
       </dl>
     </section>
     {% endif %}
@@ -73,11 +74,6 @@
         {% else %}<form method="post" action="/recurring/{{ i.id }}/track"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn" name="tracked" value="yes">{% if i.cancelled_on.is_some() %}I still have it{% else %}Track it{% endif %}</button></form>{% endif %}
       </div>
     </section>
-    {% if !others.is_empty() %}
-    <section class="card padded"><h2>Same as another one?</h2>
-      <form class="stack" method="post" action="/recurring/{{ i.id }}/merge"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><select class="in" name="into" aria-label="The same as">{% for (id, name) in others %}<option value="{{ id }}">{{ name }}</option>{% endfor %}</select><button class="btn">Combine them</button></form>
-      <p class="help">Use this when a payee changed its name. This can’t be undone.</p></section>
-    {% endif %}
     {% if i.by_hand %}<form method="post" action="/recurring/{{ i.id }}/delete"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn danger">Delete {{ i.name }}</button></form>{% endif %}
   </aside>
   {% endif %}

@@ -15,6 +15,7 @@ use sqlx::{FromRow, SqliteConnection, SqlitePool};
 use crate::{
     categories,
     cycles::{self, Charge, Every, days_between},
+    loans,
     money::{Currency, Money},
     now,
 };
@@ -63,7 +64,6 @@ impl State {
 }
 
 /// What a service offers: its name in the database, words for people, and well-known names.
-/// Two of the same kind may be one too many.
 pub const SERVICES: [(&str, &str, &[&str]); 6] = [
     (
         "video",
@@ -333,7 +333,7 @@ pub async fn refresh(db: &mut SqliteConnection) -> sqlx::Result<()> {
             .execute(&mut *db)
             .await?;
     }
-    Ok(())
+    loans::find(db).await
 }
 
 /// Gives known subscriptions and bills their charges, and takes those out of `loose`.
@@ -509,6 +509,8 @@ pub struct Item {
     pub service: Option<&'static str>,
     /// The account that pays, and its name.
     pub account: Option<(i64, String)>,
+    /// The loan that it pays, and its name.
+    pub loan: Option<(i64, String)>,
     pub owner: Option<(i64, String)>,
     pub category: Option<categories::Category>,
     pub trial_ends: Option<Date>,
@@ -849,6 +851,7 @@ struct ItemRow {
     amount: Option<i64>,
     next_day: Option<String>,
     account_id: Option<i64>,
+    loan_id: Option<i64>,
     service: Option<String>,
     owner_id: Option<i64>,
     owner: Option<String>,
@@ -940,6 +943,10 @@ pub async fn load(db: &SqlitePool) -> Result<Vec<Item>> {
             currency: row.currency.parse()?,
             service,
             account: account.map(|a| (a.0, a.1.clone())),
+            loan: accounts
+                .iter()
+                .find(|a| Some(a.0) == row.loan_id)
+                .map(|a| (a.0, a.1.clone())),
             owner: row.owner_id.zip(row.owner),
             category: categories
                 .iter()
@@ -970,64 +977,9 @@ pub async fn load(db: &SqlitePool) -> Result<Vec<Item>> {
     Ok(items)
 }
 
-/// Two or more that may do the same thing.
-pub struct Overlap<'a> {
-    pub items: Vec<&'a Item>,
-    /// Such as "music", or nothing if it's the same service twice.
-    pub service: Option<&'static str>,
-}
-
-impl Overlap<'_> {
-    /// For a form.
-    pub fn ids(&self) -> String {
-        let ids: Vec<String> = self.items.iter().map(|i| i.id.to_string()).collect();
-        ids.join(",")
-    }
-}
-
-/// Finds services that are paid for twice, or that do the same as another one.
-pub fn overlaps(items: &[Item]) -> Vec<Overlap<'_>> {
-    let active = || {
-        let mut all = items.iter();
-        std::iter::from_fn(move || all.find(|i| i.is_active() && i.is_subscription()))
-    };
-    let mut found: Vec<Overlap> = Vec::new();
-    for item in active() {
-        let twins: Vec<&Item> = active()
-            .filter(|o| {
-                o.id == item.id
-                    || (o.every == item.every
-                        && o.name.to_lowercase() == item.name.to_lowercase()
-                        && o.account.as_ref().map(|a| a.0) != item.account.as_ref().map(|a| a.0))
-            })
-            .collect();
-        if twins.len() > 1 && twins[0].id == item.id {
-            found.push(Overlap {
-                items: twins,
-                service: None,
-            });
-        }
-    }
-    for (service, _, _) in SERVICES {
-        let mut names = HashSet::new();
-        let same: Vec<&Item> = active()
-            .filter(|i| i.service == Some(service) && names.insert(i.name.to_lowercase()))
-            .collect();
-        if same.len() > 1 {
-            found.push(Overlap {
-                items: same,
-                service: Some(service),
-            });
-        }
-    }
-    // A new one brings it up again.
-    found.retain(|o| o.items.iter().any(|i| !i.has_seen("overlap", "")));
-    found
-}
-
 /// How many things need a look.
 pub fn attention(items: &[Item], today: Date) -> usize {
-    items.iter().map(|i| i.flags(today).len()).sum::<usize>() + overlaps(items).len()
+    items.iter().map(|i| i.flags(today).len()).sum()
 }
 
 /// What some of them cost together.
@@ -1117,44 +1069,6 @@ pub async fn delete(db: &SqlitePool, id: i64) -> sqlx::Result<()> {
         .await?;
     refresh(&mut tx).await?;
     tx.commit().await
-}
-
-/// Puts one into another, with its charges. Returns false if they can't be the same.
-pub async fn merge(db: &SqlitePool, from: i64, into: i64) -> sqlx::Result<bool> {
-    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
-    let merged = sqlx::query(
-        "UPDATE recurring SET decided = 1,
-             amount = COALESCE(recurring.amount, f.amount),
-             next_day = COALESCE(recurring.next_day, f.next_day),
-             service = COALESCE(recurring.service, f.service),
-             owner_id = COALESCE(recurring.owner_id, f.owner_id),
-             category_id = COALESCE(recurring.category_id, f.category_id),
-             trial_ends = COALESCE(recurring.trial_ends, f.trial_ends),
-             cancel_url = COALESCE(recurring.cancel_url, f.cancel_url),
-             notes = COALESCE(recurring.notes, f.notes)
-         FROM recurring f
-         WHERE f.id = ? AND recurring.id = ? AND f.id <> recurring.id
-             AND f.currency = recurring.currency",
-    )
-    .bind(from)
-    .bind(into)
-    .execute(&mut *tx)
-    .await?;
-    if merged.rows_affected() == 0 {
-        return Ok(false);
-    }
-    sqlx::query("UPDATE recurring_payees SET recurring_id = ? WHERE recurring_id = ?")
-        .bind(into)
-        .bind(from)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("DELETE FROM recurring WHERE id = ?")
-        .bind(from)
-        .execute(&mut *tx)
-        .await?;
-    refresh(&mut tx).await?;
-    tx.commit().await?;
-    Ok(true)
 }
 
 /// What a person can fill in.

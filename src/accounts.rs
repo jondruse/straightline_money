@@ -2,11 +2,11 @@
 
 use anyhow::{Context, Result, ensure};
 use jiff::civil::Date;
-use sqlx::{SqliteConnection, SqlitePool};
+use sqlx::{QueryBuilder, Sqlite, SqliteConnection, SqlitePool};
 
 use crate::{
     money::{Currency, Money},
-    now, recurring, transfers, worth,
+    now, recurring, simplefin, transfers, worth,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,17 +15,20 @@ pub enum Kind {
     Savings,
     CreditCard,
     Loan,
+    /// A HELOC, or another loan that people can borrow from again.
+    CreditLine,
     Mortgage,
     Property,
     Other,
 }
 
 impl Kind {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Checking,
         Self::Savings,
         Self::CreditCard,
         Self::Loan,
+        Self::CreditLine,
         Self::Mortgage,
         Self::Property,
         Self::Other,
@@ -33,7 +36,16 @@ impl Kind {
 
     /// Whether people think of what they owe, and not of what is there.
     pub fn is_debt(self) -> bool {
-        matches!(self, Self::CreditCard | Self::Loan | Self::Mortgage)
+        self == Self::CreditCard || self.is_loan()
+    }
+
+    pub fn is_loan(self) -> bool {
+        matches!(self, Self::Loan | Self::CreditLine | Self::Mortgage)
+    }
+
+    /// Whether it can be for a house, so that the value of the house goes with it.
+    pub fn has_property(self) -> bool {
+        matches!(self, Self::CreditLine | Self::Mortgage)
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
@@ -46,19 +58,36 @@ impl Kind {
             Self::Savings => "Savings",
             Self::CreditCard => "Credit card",
             Self::Loan => "Loan",
+            Self::CreditLine => "HELOC or credit line",
             Self::Mortgage => "Mortgage",
             Self::Property => "Property",
             Self::Other => "Something else",
         }
     }
 
-    /// The name used in the database.
+    /// How the database has it: a credit line is a kind of loan there.
+    pub fn stored(self) -> (&'static str, bool) {
+        match self {
+            Self::CreditLine => (Self::Loan.name(), true),
+            other => (other.name(), false),
+        }
+    }
+
+    pub fn from_stored(name: &str, is_credit_line: bool) -> Option<Self> {
+        match Self::from_name(name)? {
+            Self::Loan if is_credit_line => Some(Self::CreditLine),
+            other => Some(other),
+        }
+    }
+
+    /// The name used in forms.
     pub fn name(self) -> &'static str {
         match self {
             Self::Checking => "checking",
             Self::Savings => "savings",
             Self::CreditCard => "credit_card",
             Self::Loan => "loan",
+            Self::CreditLine => "credit_line",
             Self::Mortgage => "mortgage",
             Self::Property => "property",
             Self::Other => "other",
@@ -77,12 +106,14 @@ pub struct NewAccount<'a> {
 
 pub async fn add(db: &mut SqliteConnection, new: &NewAccount<'_>) -> sqlx::Result<i64> {
     sqlx::query_scalar(
-        "INSERT INTO accounts (name, institution, kind, currency, provider, provider_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        "INSERT INTO accounts
+             (name, institution, kind, is_credit_line, currency, provider, provider_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(new.name)
     .bind(new.institution)
-    .bind(new.kind.name())
+    .bind(new.kind.stored().0)
+    .bind(new.kind.stored().1)
     .bind(new.currency.code())
     .bind(new.provider.map(|p| p.0))
     .bind(new.provider.map(|p| p.1))
@@ -131,14 +162,13 @@ pub struct Listed {
     pub tracked: bool,
     /// Whether a provider keeps it up to date.
     pub connected: bool,
-    /// Whether no provider ever sent it.
-    pub by_hand: bool,
+    /// The property that this loan is for.
+    pub property: Option<i64>,
 }
 
 impl Listed {
-    /// Whether it was added by hand and nothing depends on it.
-    pub fn can_delete(&self) -> bool {
-        self.by_hand && self.transactions == 0
+    pub fn is_same(&self, id: &Option<i64>) -> bool {
+        *id == Some(self.id)
     }
 
     pub fn is_kind(&self, kind: &Kind) -> bool {
@@ -161,31 +191,44 @@ pub async fn list_all(db: &SqlitePool) -> Result<Vec<Listed>> {
         Option<String>,
         String,
         String,
+        bool,
         i64,
         bool,
         bool,
-        bool,
+        Option<i64>,
     );
     let held = worth::load(db).await?;
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT id, name, institution, kind, currency,
+        "SELECT id, name, institution, kind, currency, is_credit_line,
              (SELECT COUNT(*) FROM transactions
                  WHERE account_id = accounts.id AND gone_at IS NULL),
-             tracked, connection_id IS NOT NULL, provider IS NULL
+             tracked, connection_id IS NOT NULL, property_id
          FROM accounts ORDER BY id",
     )
     .fetch_all(db)
     .await?;
     rows.into_iter()
         .map(
-            |(id, name, institution, kind, code, transactions, tracked, connected, by_hand)| {
+            |(
+                id,
+                name,
+                institution,
+                kind,
+                code,
+                line,
+                transactions,
+                tracked,
+                connected,
+                property,
+            )| {
                 let currency = code.parse()?;
                 let held = held.iter().find(|h| h.id == id);
                 Ok(Listed {
                     id,
                     name,
                     institution,
-                    kind: Kind::from_name(&kind).context("an account has an unknown kind")?,
+                    kind: Kind::from_stored(&kind, line)
+                        .context("an account has an unknown kind")?,
                     currency,
                     transactions,
                     balance: held
@@ -193,7 +236,7 @@ pub async fn list_all(db: &SqlitePool) -> Result<Vec<Listed>> {
                         .map(|m| Money::new(m, currency)),
                     tracked,
                     connected,
-                    by_hand,
+                    property,
                 })
             },
         )
@@ -213,24 +256,31 @@ pub async fn from_files(db: &SqlitePool) -> sqlx::Result<Vec<(i64, String)>> {
 /// Changes an account's type, and whether it counts.
 pub async fn change(db: &SqlitePool, id: i64, kind: Kind, tracked: bool) -> sqlx::Result<()> {
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
-    sqlx::query("UPDATE accounts SET kind = ?, tracked = ? WHERE id = ?")
-        .bind(kind.name())
+    sqlx::query("UPDATE accounts SET kind = ?, is_credit_line = ?, tracked = ? WHERE id = ?")
+        .bind(kind.stored().0)
+        .bind(kind.stored().1)
         .bind(tracked)
         .bind(id)
         .execute(&mut *tx)
         .await?;
-    // Which moves count as transfers depends on both. What people decided stays.
+    // Which moves count as transfers depends on both.
+    let_go(&mut tx, id).await?;
+    transfers::find(&mut tx).await?;
+    recurring::refresh(&mut tx).await?;
+    tx.commit().await
+}
+
+/// Ends the transfers to and from an account that Straightline found. What people decided stays.
+async fn let_go(db: &mut SqliteConnection, id: i64) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE transactions SET is_transfer = 0, transfer_with = NULL, transfer_by = NULL
          WHERE transfer_by = 'match' AND (account_id = ?1 OR transfer_with IN
              (SELECT id FROM transactions WHERE account_id = ?1))",
     )
     .bind(id)
-    .execute(&mut *tx)
+    .execute(db)
     .await?;
-    transfers::find(&mut tx).await?;
-    recurring::refresh(&mut tx).await?;
-    tx.commit().await
+    Ok(())
 }
 
 /// Records what an account held at the end of a day, replacing an earlier figure for that day.
@@ -292,14 +342,106 @@ pub async fn rename(db: &SqlitePool, id: i64, name: &str) -> sqlx::Result<()> {
     Ok(())
 }
 
-/// Deletes an account that was added by hand. One with transactions stays.
-pub async fn delete(db: &SqlitePool, id: i64) -> sqlx::Result<bool> {
-    let done = sqlx::query(
-        "DELETE FROM accounts WHERE id = ? AND provider IS NULL AND connection_id IS NULL
-             AND NOT EXISTS (SELECT 1 FROM transactions WHERE account_id = accounts.id)",
+/// What goes away with an account.
+pub struct Contents {
+    pub transactions: i64,
+    pub balances: i64,
+    /// Recurring payments that only this account pays.
+    pub recurring: Vec<String>,
+    /// Goals that count what is in it.
+    pub goals: Vec<String>,
+    /// Loans that count it as their property.
+    pub loans: Vec<String>,
+    /// Whether a sync would bring it back if nobody remembered.
+    pub is_synced: bool,
+}
+
+/// The recurring payments with charges in this account, and in no other one.
+const ONLY_HERE: &str = " FROM recurring WHERE by_hand = 0
+    AND EXISTS (SELECT 1 FROM transactions t WHERE t.recurring_id = recurring.id)
+    AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.recurring_id = recurring.id
+        AND t.account_id <> ";
+
+pub async fn contents(db: &SqlitePool, id: i64) -> sqlx::Result<Contents> {
+    let (transactions, balances, is_synced) = sqlx::query_as(
+        "SELECT (SELECT COUNT(*) FROM transactions WHERE account_id = ?1 AND gone_at IS NULL),
+             (SELECT COUNT(*) FROM balances WHERE account_id = ?1),
+             COALESCE((SELECT provider = ?2 FROM accounts WHERE id = ?1), 0)",
     )
     .bind(id)
-    .execute(db)
+    .bind(simplefin::SOURCE.name)
+    .fetch_one(db)
     .await?;
+    let mut recurring = QueryBuilder::<Sqlite>::new("SELECT name");
+    recurring
+        .push(ONLY_HERE)
+        .push_bind(id)
+        .push(") ORDER BY name");
+    let names = async |query: &'static str| {
+        let query = sqlx::query_scalar(query).bind(id);
+        query.fetch_all(db).await
+    };
+    Ok(Contents {
+        transactions,
+        balances,
+        is_synced,
+        recurring: recurring.build_query_scalar().fetch_all(db).await?,
+        goals: names("SELECT name FROM goals WHERE account_id = ? ORDER BY id").await?,
+        loans: names("SELECT name FROM accounts WHERE property_id = ? ORDER BY id").await?,
+    })
+}
+
+/// Deletes an account with everything in it. A synced one is remembered, so that the next sync
+/// doesn't bring it back. Returns false if it isn't there.
+pub async fn delete(db: &SqlitePool, id: i64) -> sqlx::Result<bool> {
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    sqlx::query(
+        "INSERT INTO deleted_accounts (provider, provider_id, bank_id, name, deleted_at)
+         SELECT provider, provider_id, bank_id, name, ? FROM accounts
+         WHERE id = ? AND provider = ?
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(now())
+    .bind(id)
+    .bind(simplefin::SOURCE.name)
+    .execute(&mut *tx)
+    .await?;
+    let_go(&mut tx, id).await?;
+    for forget in [
+        "UPDATE recurring SET loan_id = NULL, loan_by = NULL WHERE loan_id = ?",
+        "UPDATE transactions SET loan_id = NULL, loan_by = NULL WHERE loan_id = ?",
+    ] {
+        sqlx::query(forget).bind(id).execute(&mut *tx).await?;
+    }
+    let mut recurring = QueryBuilder::<Sqlite>::new("DELETE");
+    recurring.push(ONLY_HERE).push_bind(id).push(")");
+    recurring.build().execute(&mut *tx).await?;
+    let done = sqlx::query("DELETE FROM accounts WHERE id = ?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    transfers::find(&mut tx).await?;
+    recurring::refresh(&mut tx).await?;
+    tx.commit().await?;
     Ok(done.rows_affected() > 0)
+}
+
+/// The synced accounts that people deleted: the ID at the provider, and the name.
+pub async fn deleted(db: &SqlitePool) -> sqlx::Result<Vec<(String, String)>> {
+    sqlx::query_as(
+        "SELECT provider_id, name FROM deleted_accounts WHERE provider = ? ORDER BY deleted_at",
+    )
+    .bind(simplefin::SOURCE.name)
+    .fetch_all(db)
+    .await
+}
+
+/// Lets the next sync add an account again.
+pub async fn allow_again(db: &SqlitePool, provider_id: &str) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM deleted_accounts WHERE provider = ? AND provider_id = ?")
+        .bind(simplefin::SOURCE.name)
+        .bind(provider_id)
+        .execute(db)
+        .await?;
+    Ok(())
 }

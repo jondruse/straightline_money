@@ -16,6 +16,7 @@ mod docs;
 mod goals;
 mod household;
 mod import;
+mod income;
 mod pages;
 mod plan;
 mod recurring;
@@ -137,7 +138,11 @@ pub fn router(app: Arc<App>) -> Router {
             post(account::remove_balance),
         )
         .route("/accounts/{id}/rename", post(account::rename))
-        .route("/accounts/{id}/delete", post(account::delete))
+        .route(
+            "/accounts/{id}/delete",
+            get(account::delete_page).post(account::delete),
+        )
+        .route("/accounts/deleted/restore", post(account::allow_again))
         .route("/accounts/{id}/merge", post(accounts::merge))
         .route(
             "/connect",
@@ -151,7 +156,7 @@ pub fn router(app: Arc<App>) -> Router {
             "/transactions/{id}",
             get(transactions::detail).post(transactions::choose),
         )
-        .route("/spending", get(spending::page))
+        .route("/income", get(income::page))
         .route("/net-worth", get(worth::page))
         // Links in old alerts and bookmarks.
         .route("/subscriptions", get(recurring::moved))
@@ -166,7 +171,6 @@ pub fn router(app: Arc<App>) -> Router {
         )
         .route("/recurring/{id}/track", post(recurring::track))
         .route("/recurring/{id}/cancel", post(recurring::cancel))
-        .route("/recurring/{id}/merge", post(recurring::merge))
         .route("/recurring/{id}/delete", post(recurring::delete))
         .route("/calendar", get(calendar::page))
         .route("/calendar/link", post(calendar::renew))

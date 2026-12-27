@@ -56,7 +56,7 @@ fn account(
     let kind = match value(block, "ACCTTYPE").as_deref() {
         _ if is_card => Kind::CreditCard,
         Some("SAVINGS" | "MONEYMRKT" | "CD") => Kind::Savings,
-        Some("CREDITLINE") => Kind::Loan,
+        Some("CREDITLINE") => Kind::CreditLine,
         _ => Kind::Checking,
     };
     let ending = value(block, "ACCTID").map(|id| {

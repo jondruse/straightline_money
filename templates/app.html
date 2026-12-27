@@ -8,7 +8,7 @@
       <a href="/overview"{% block at_overview %}{% endblock %}>{{ crate::ui::icon("overview", 18, 1.9) }}Overview</a>
       <a href="/accounts"{% block at_accounts %}{% endblock %}>{{ crate::ui::icon("bank", 18, 1.9) }}Accounts</a>
       <a href="/transactions"{% block at_transactions %}{% endblock %}>{{ crate::ui::icon("transfer", 18, 1.9) }}Transactions</a>
-      <a href="/spending"{% block at_spending %}{% endblock %}>{{ crate::ui::icon("spending", 18, 1.9) }}Spending</a>
+      <a href="/income"{% block at_income %}{% endblock %}>{{ crate::ui::icon("income", 18, 1.9) }}Income</a>
       <a href="/recurring"{% block at_recurring %}{% endblock %}>{{ crate::ui::icon("repeat", 18, 1.9) }}Recurring{% if shell.attention > 0 %}<span class="nav-count" aria-label="{{ crate::ui::counted(shell.attention, "thing") }} to look at">{{ shell.attention }}</span>{% endif %}</a>
       <a href="/calendar"{% block at_calendar %}{% endblock %}>{{ crate::ui::icon("calendar", 18, 1.9) }}Calendar</a>
       <a href="/goals"{% block at_goals %}{% endblock %}>{{ crate::ui::icon("goal", 18, 1.9) }}Goals</a>

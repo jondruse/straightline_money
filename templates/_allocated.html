@@ -3,7 +3,7 @@
     <div><dt>Income since {{ now.start.strftime("%B %-d") }}</dt><dd>{{ now.money(now.came_in()) }}</dd></div>
     <div><dt>Bills &amp; Recurring{% if now.is_about() %} <small>estimate</small>{% endif %}</dt><dd>{{ now.money(-now.total_allocated()) }}</dd></div>
     <div><dt>Saving</dt><dd>{{ now.money(-now.saving()) }}</dd></div>
-    <div><dt>Card pay-down</dt><dd>{{ now.money(-now.pay_down()) }}</dd></div>
+    <div><dt>Cards &amp; loans</dt><dd>{{ now.money(-now.pay_down()) }}</dd></div>
     <div><dt>Spent so far</dt><dd>{{ now.money(-now.total_spent()) }}</dd></div>
     {% if now.short() > 0 %}<div><dt>Not in checking</dt><dd>{{ now.money(-now.short()) }}</dd></div>{% endif %}
     <div class="answer"><dt>Safe to spend</dt><dd>{{ now.money(now.left()) }}</dd></div>

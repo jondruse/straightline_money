@@ -16,9 +16,12 @@ use super::{
     render, render_with_problems, typed_amount,
 };
 use crate::{
+    accounts::{self, Kind, NewAccount},
     cycles::days_between,
+    loans,
     money::{Currency, Money},
-    plan::{self, Allocated, Card, CardPlan, Days, Fund, Pace, Payoff, Period, Plan, When},
+    plan::{self, Allocated, Card, CardPlan, Days, Fund, Loan, Pace, Payoff, Period, Plan, When},
+    recurring::{self, Item},
     sync, ui,
 };
 
@@ -72,6 +75,11 @@ pub struct Details {
     minimum: String,
     due_day: String,
     rate: String,
+    /// For a loan: the recurring payment that pays it.
+    payment: String,
+    /// For a mortgage or a HELOC: the house, or "new", and what it's worth.
+    property: String,
+    value: String,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -79,16 +87,33 @@ struct Problems {
     minimum: Option<&'static str>,
     due_day: Option<&'static str>,
     rate: Option<&'static str>,
+    value: Option<&'static str>,
 }
 
 impl Details {
-    fn of(card: &Card, currency: Currency) -> Self {
-        let plan = &card.plan;
+    fn of(plan: &CardPlan, currency: Currency) -> Self {
         let minimum = plan.minimum.map(|m| ui::plain(Money::new(m, currency)));
         Self {
             minimum: minimum.unwrap_or_default(),
             due_day: plan.due_day.map(|d| d.to_string()).unwrap_or_default(),
             rate: plan.rate.map(rate_words).unwrap_or_default(),
+            ..Self::default()
+        }
+    }
+
+    fn of_loan(loan: &Loan, currency: Currency) -> Self {
+        let home = loan.property.as_ref();
+        let value = home.and_then(|p| p.value).map(|v| Money::new(v, currency));
+        let id = |id: i64| id.to_string();
+        Self {
+            payment: loan
+                .regular
+                .as_ref()
+                .map(|r| id(r.item))
+                .unwrap_or_default(),
+            property: home.map(|p| id(p.id)).unwrap_or_default(),
+            value: value.map(ui::plain).unwrap_or_default(),
+            ..Self::of(&loan.plan, currency)
         }
     }
 
@@ -123,6 +148,7 @@ impl Details {
             minimum: no_minimum,
             due_day: no_due_day,
             rate: no_rate,
+            value: None,
         };
         if no_minimum.or(no_due_day).or(no_rate).is_some() {
             return Err(problems);
@@ -149,7 +175,7 @@ fn near(day: Date, today: Date) -> String {
 }
 
 /// "Dec 1 – 14" or "Dec 23 – Jan 5", with the year if it's most of a year ago.
-fn span((start, end): Days, today: Date) -> String {
+pub fn span((start, end): Days, today: Date) -> String {
     let is_one_month = start.first_of_month() == end.first_of_month();
     let last = end.strftime(if is_one_month { "%-d" } else { "%b %-d" });
     let year = if days_between(end, today) > 300 {
@@ -242,16 +268,6 @@ struct CardView {
 
 impl CardView {
     fn new(card: &Card, now: &Period, today: Date, edit: &str, typed: Option<&Typed>) -> Self {
-        let trend = card.trend.map(|(day, more)| {
-            let size = ui::whole(now.money(more.saturating_abs()));
-            let since = near(day, today);
-            let words = match more {
-                0 => format!("Same as {since}"),
-                ..0 => format!("Down {size} since {since}"),
-                _ => format!("Up {size} since {since}"),
-            };
-            (words, more <= 0)
-        });
         let day = |day: Date| near(day, today);
         let counts_minimum = card.minimum() > 0;
         let minimum_words = match (card.plan.minimum, card.due) {
@@ -304,7 +320,7 @@ impl CardView {
                 Some((fields.clone(), *problems))
             }
             _ => (edit == card.id.to_string())
-                .then(|| (Details::of(card, now.currency), Problems::default())),
+                .then(|| (Details::of(&card.plan, now.currency), Problems::default())),
         };
         let most = card.extra().saturating_add(now.left().max(0));
         let extra = Stepper::new(
@@ -318,7 +334,7 @@ impl CardView {
             id: card.id,
             name: card.name.clone(),
             balance: card.owed.map(|minor| now.money(minor)),
-            trend,
+            trend: card.trend.map(|trend| trend_words(trend, now, today)),
             rate: card.plan.rate.map(rate_words),
             bought: now.money(card.bought),
             minimum: card.plan.minimum.map(|minor| now.money(minor)),
@@ -328,6 +344,169 @@ impl CardView {
             planned_extra: now.money(card.extra()),
             pace,
             send: now.money(card.to_send()),
+            send_label,
+            send_notes,
+            details,
+        }
+    }
+}
+
+struct LoanView {
+    id: i64,
+    name: String,
+    is_line: bool,
+    is_mortgage: bool,
+    balance: Option<Money>,
+    trend: Option<(String, bool)>,
+    rate: Option<String>,
+    borrowed: Money,
+    /// Only for a loan that can be for a house.
+    home: Option<HomeView>,
+    can_have_home: bool,
+    /// The regular payment and its ID, or what people typed.
+    item: Option<i64>,
+    payment: Option<String>,
+    payment_words: String,
+    is_counted: bool,
+    extra: Option<Stepper>,
+    planned_extra: Money,
+    pace: String,
+    send: Money,
+    send_label: String,
+    send_notes: Vec<String>,
+    details: Option<(Details, Problems)>,
+}
+
+impl LoanView {
+    fn icon(&self) -> &'static str {
+        if self.is_mortgage { "housing" } else { "bank" }
+    }
+}
+
+struct HomeView {
+    id: i64,
+    value: Option<Money>,
+    /// What is left of it after all its loans, and whether there is another one.
+    owned: Option<Money>,
+    shared: bool,
+}
+
+/// How a balance changed, and whether that's good.
+fn trend_words((day, more): (Date, i64), now: &Period, today: Date) -> (String, bool) {
+    let size = ui::whole(now.money(more.saturating_abs()));
+    let since = near(day, today);
+    let words = match more {
+        0 => format!("Same as {since}"),
+        ..0 => format!("Down {size} since {since}"),
+        _ => format!("Up {size} since {since}"),
+    };
+    (words, more <= 0)
+}
+
+impl LoanView {
+    fn new(loan: &Loan, now: &Period, today: Date, edit: &str, typed: Option<&Typed>) -> Self {
+        let day = |day: Date| near(day, today);
+        let typed_minimum = loan.plan.minimum.filter(|_| loan.regular.is_none());
+        let paid = loan.payments.iter().rfind(|a| a.is_paid());
+        let open = loan.payments.iter().find(|a| !a.is_paid());
+        let payment = match (&loan.regular, typed_minimum) {
+            // What this plan pays, if it pays any.
+            _ if !loan.payments.is_empty() => {
+                let about = if loan.payments.iter().any(|a| a.about) {
+                    "~"
+                } else {
+                    ""
+                };
+                Some(format!("{about}{}", now.money(loan.regular_cost())))
+            }
+            (Some(regular), _) => {
+                let about = if regular.about { "~" } else { "" };
+                Some(format!("{about}{}", now.money(regular.cents)))
+            }
+            (None, minimum) => minimum.map(|minor| now.money(minor).to_string()),
+        };
+        let payment_words = match (open, paid, &loan.regular) {
+            (Some(open), ..) if open.when == When::Late => format!("Expected {}", day(open.day)),
+            (Some(open), ..) => format!("Due {}", day(open.day)),
+            (_, Some(paid), _) => format!("Paid {}", day(paid.day)),
+            (.., Some(regular)) => match regular.next {
+                Some(next) => format!("Due {}, so it waits for the next plan", day(next)),
+                None => "It didn’t come when it was due".into(),
+            },
+            _ => match (typed_minimum, loan.due) {
+                (None, _) => "Not in the plan until you choose it".into(),
+                (_, None) => "Not in the plan until you add its due day".into(),
+                (_, Some(due)) if loan.is_due_now => format!("Due {}", day(due)),
+                (_, Some(due)) => format!("Due {}, so it waits for the next plan", day(due)),
+            },
+        };
+        let pace = match loan.payoff(today, now.every()) {
+            Some(Payoff::Far) => "Over 40 years to pay off".into(),
+            Some(Payoff::Around(done)) => {
+                format!("Paid off around {}", done.strftime("%B %Y"))
+            }
+            _ if loan.plan.rate.is_none() => "Add the rate for a payoff date".into(),
+            _ => "On top of the regular payment".into(),
+        };
+        let send_label = match loan.next_due() {
+            _ if loan.to_send() == 0 && loan.paid() > 0 => "Nothing more to pay".into(),
+            _ if loan.to_send() == 0 => "Nothing to pay in this plan".into(),
+            Some(due) if due < today => "Pay now".into(),
+            Some(due) => format!("Pay by {}", day(due)),
+            None if now.by_pay => "Pay before payday".into(),
+            None => "Pay before the month ends".into(),
+        };
+        let mut send_notes = Vec::new();
+        if loan.paid() > 0 {
+            send_notes.push(format!("You already paid {}", now.money(loan.paid())));
+        }
+        if loan.drawn > 0 {
+            send_notes.push(format!(
+                "You moved {} from it to your accounts, so the plan has that much more.",
+                now.money(loan.drawn)
+            ));
+        }
+        let details = match typed {
+            Some(Typed::Details(id, fields, problems)) if *id == loan.id => {
+                Some((fields.clone(), *problems))
+            }
+            _ => (edit == loan.id.to_string()).then(|| {
+                let fields = Details::of_loan(loan, now.currency);
+                (fields, Problems::default())
+            }),
+        };
+        let most = loan.extra().saturating_add(now.left().max(0));
+        let extra = Stepper::new(
+            format!("card-{}", loan.id),
+            "Additional payment",
+            now,
+            loan.extra(),
+            most.min(loan.most_extra()),
+        );
+        Self {
+            id: loan.id,
+            name: loan.name.clone(),
+            is_line: loan.kind == Kind::CreditLine,
+            is_mortgage: loan.kind == Kind::Mortgage,
+            balance: loan.owed.map(|minor| now.money(minor)),
+            trend: loan.trend.map(|trend| trend_words(trend, now, today)),
+            rate: loan.plan.rate.map(rate_words),
+            borrowed: now.money(loan.borrowed),
+            home: loan.property.as_ref().map(|p| HomeView {
+                id: p.id,
+                value: p.value.map(|minor| now.money(minor)),
+                owned: p.owned().map(|minor| now.money(minor)),
+                shared: p.owed != loan.owed,
+            }),
+            can_have_home: loan.kind.has_property(),
+            item: loan.regular.as_ref().map(|r| r.item),
+            payment,
+            payment_words,
+            is_counted: !loan.payments.is_empty() || loan.minimum() > 0,
+            extra: (loan.most_extra() > 0).then(|| extra.or_typed(typed)),
+            planned_extra: now.money(loan.extra()),
+            pace,
+            send: now.money(loan.to_send()),
             send_label,
             send_notes,
             details,
@@ -417,6 +596,9 @@ struct Page {
     after: Option<Neighbor>,
     old: Option<Date>,
     cards: Vec<CardView>,
+    loans: Vec<LoanView>,
+    /// What a loan's details can choose from, if they are open.
+    choices: Choices,
     funds: Vec<FundView>,
     /// What to save in all, if there are no goals.
     saving: Option<Stepper>,
@@ -486,6 +668,35 @@ impl Page {
     }
 }
 
+#[derive(Default)]
+struct Choices {
+    /// Recurring payments that go to no other loan, with their price.
+    payments: Vec<(i64, String)>,
+    properties: Vec<(i64, String)>,
+}
+
+impl Choices {
+    async fn load(app: &App, loan: i64, currency: Currency) -> anyhow::Result<Self> {
+        let items = recurring::load(&app.db).await?;
+        let is_free = |i: &&Item| {
+            let other = i.loan.as_ref().filter(|(id, _)| *id != loan);
+            i.is_active() && i.currency == currency && other.is_none()
+        };
+        let mut items: Vec<&Item> = items.iter().filter(is_free).collect();
+        // The payment of a loan is one of the largest.
+        items.sort_by_key(|i| (i.loan.is_none(), -i.cents()));
+        let words = |i: &Item| format!("{}, {} {}", i.name, i.price(), i.every.unit());
+        let accounts = accounts::list(&app.db).await?;
+        let homes = accounts
+            .into_iter()
+            .filter(|a| a.kind == Kind::Property && a.currency == currency);
+        Ok(Self {
+            payments: items.into_iter().map(|i| (i.id, words(i))).collect(),
+            properties: homes.map(|a| (a.id, a.name)).collect(),
+        })
+    }
+}
+
 async fn show(
     app: &App,
     headers: &HeaderMap,
@@ -514,6 +725,15 @@ async fn show(
     let funds = now.funds.iter();
     let saving = now.saving().max(0);
     let most = saving.saturating_add(now.left().max(0));
+    let open = match &typed {
+        Some(Typed::Details(id, ..)) => Some(*id),
+        _ => asked.edit.parse().ok(),
+    };
+    let choices = match open.filter(|id| now.loans.iter().any(|l| l.id == *id)) {
+        Some(loan) => Choices::load(app, loan, now.currency).await?,
+        None => Choices::default(),
+    };
+    let loans = now.loans.iter();
     let page = Page {
         shell: Shell::load(app, headers, csrf).await?,
         needs_someone: connections.iter().any(sync::Status::needs_someone),
@@ -521,6 +741,10 @@ async fn show(
         cards: cards
             .map(|c| CardView::new(c, &now, today, &asked.edit, typed_ref))
             .collect(),
+        loans: loans
+            .map(|l| LoanView::new(l, &now, today, &asked.edit, typed_ref))
+            .collect(),
+        choices,
         funds: funds
             .map(|f| FundView::new(f, &now, today, typed_ref))
             .collect(),
@@ -613,24 +837,28 @@ pub async fn choose_extra(
     Form(fields): Form<Amount>,
 ) -> Result {
     let now = Plan::load(&app.db, today()).await?.now();
-    let Some(card) = now.cards.iter().find(|c| c.id == id) else {
+    let card = now.cards.iter().find(|c| c.id == id);
+    let loan = now.loans.iter().find(|l| l.id == id);
+    let found = card.map(|c| (c.extra(), c.most_extra(), c.plan));
+    let found = found.or(loan.map(|l| (l.extra(), l.most_extra(), l.plan)));
+    let Some((extra, most_extra, plan)) = found else {
         return Ok(pages::not_found().await);
     };
     let place = format!("card-{id}");
-    let most = card.extra().saturating_add(now.left().max(0));
-    let Ok(minor) = fields.read(now.currency, most.min(card.most_extra())) else {
+    let most = extra.saturating_add(now.left().max(0));
+    let Ok(minor) = fields.read(now.currency, most.min(most_extra)) else {
         let typed = typed_amount_again(place, fields);
         return show(&app, &headers, csrf, &Asked::default(), typed).await;
     };
     let plan = CardPlan {
         extra: minor.unwrap_or(0),
-        ..card.plan
+        ..plan
     };
     plan::choose_card(&app.db, now.start, id, plan).await?;
     Ok(back_to(&place))
 }
 
-/// What a card's statement says.
+/// What the statement of a card or a loan says.
 pub async fn save_details(
     State(app): AppState,
     Extension(Csrf(csrf)): Token,
@@ -639,6 +867,9 @@ pub async fn save_details(
     Form(fields): Form<Details>,
 ) -> Result {
     let now = Plan::load(&app.db, today()).await?.now();
+    if let Some(loan) = now.loans.iter().find(|l| l.id == id) {
+        return save_loan(&app, &headers, csrf, &now, loan, fields).await;
+    }
     let Some(card) = now.cards.iter().find(|c| c.id == id) else {
         return Ok(pages::not_found().await);
     };
@@ -652,6 +883,92 @@ pub async fn save_details(
             show(&app, &headers, csrf, &Asked::default(), typed).await
         }
     }
+}
+
+/// The house in the form of a loan.
+enum Home {
+    Same,
+    Is(Option<i64>),
+    New,
+}
+
+async fn save_loan(
+    app: &App,
+    headers: &HeaderMap,
+    csrf: String,
+    now: &Period,
+    loan: &Loan,
+    fields: Details,
+) -> Result {
+    let choices = Choices::load(app, loan.id, now.currency).await?;
+    let payment: Option<i64> = fields.payment.parse().ok();
+    let old = loan.property.as_ref();
+    let text = fields.value.trim();
+    let value = typed_amount(text, now.currency).map(|m| m.minor);
+    let id: Option<i64> = fields.property.parse().ok();
+    let id = id.filter(|id| choices.properties.iter().any(|(known, _)| known == id));
+    let is_changed = value.is_some() && value != old.and_then(|p| p.value);
+    let mut no_value = None;
+    if !text.is_empty() && value.is_none() {
+        no_value = Some("Enter an amount, such as 390,000.");
+    }
+    let home = match fields.property.as_str() {
+        _ if !loan.kind.has_property() => Home::Same,
+        "new" if value.is_none() => {
+            no_value = no_value.or(Some("Enter what it’s worth."));
+            Home::Same
+        }
+        "new" => Home::New,
+        _ if id.is_some() => Home::Is(id),
+        // Without any property yet, there is only the field for its value.
+        _ if value.is_some() && choices.properties.is_empty() => Home::New,
+        _ if is_changed => {
+            no_value = no_value.or(Some("Choose the property that is worth this."));
+            Home::Same
+        }
+        _ => Home::Is(None),
+    };
+    let plan = match (fields.read(loan.plan.extra, now.currency), no_value) {
+        (Ok(plan), None) => plan,
+        (plan, value) => {
+            let problems = Problems {
+                value,
+                ..plan.err().unwrap_or_default()
+            };
+            let typed = Some(Typed::Details(loan.id, fields, problems));
+            return show(app, headers, csrf, &Asked::default(), typed).await;
+        }
+    };
+    let before = loan.regular.as_ref().map(|r| r.item);
+    if payment != before && !loans::choose_payment(&app.db, loan.id, payment).await? {
+        return Ok(pages::stale_form());
+    }
+    plan::choose_card(&app.db, now.start, loan.id, plan).await?;
+    let mut tx = app.db.begin_with("BEGIN IMMEDIATE").await?;
+    let home = match home {
+        Home::Same => None,
+        Home::Is(id) => {
+            loans::choose_property(&mut tx, loan.id, id).await?;
+            id
+        }
+        Home::New => {
+            let new = NewAccount {
+                name: &format!("{} property", loan.name),
+                institution: None,
+                kind: Kind::Property,
+                currency: now.currency,
+                provider: None,
+            };
+            let id = accounts::add(&mut tx, &new).await?;
+            loans::choose_property(&mut tx, loan.id, Some(id)).await?;
+            Some(id)
+        }
+    };
+    if let (Some(home), Some(value)) = (home, value.filter(|_| is_changed)) {
+        accounts::set_balance(&mut tx, home, today(), now.money(value)).await?;
+    }
+    tx.commit().await?;
+    Ok(back_to(&format!("card-{}-part", loan.id)))
 }
 
 /// Where this page was before.

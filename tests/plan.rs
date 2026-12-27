@@ -12,6 +12,7 @@ use straightline::{
     demo,
     goals::{self, Details},
     import::{self, Incoming, Source, Statement},
+    loans,
     money::{Currency, Money},
     plan::{self, CardPlan, Fund, Pace, Payoff, Period, Plan, When},
     recurring,
@@ -625,4 +626,225 @@ async fn the_form_changes_the_plan() {
         let page = jon.submit("/plan", path, &[("amount", "5")]).await;
         assert_eq!(page.status, StatusCode::NOT_FOUND, "{path}");
     }
+}
+
+/// Pay on December 18, a mortgage payment on the 20th, and a loan that knows about it or not.
+async fn with_a_loan(db: &SqlitePool, kind: Kind, name: &str, is_synced: bool) -> (i64, i64) {
+    let (checking, _) = with_a_card(db).await;
+    let loan = account(db, name, kind).await;
+    let last = date(2026, 12, 20);
+    save(db, checking, &monthly(last, -40_000, "LAKESHORE CU 0042")).await;
+    balance(db, loan, date(2026, 12, 17), -1_000_000).await;
+    if is_synced {
+        save(db, loan, &monthly(last, 40_000, "RECEIVED")).await;
+    }
+    (checking, loan)
+}
+
+#[tokio::test]
+async fn a_loan_payment_counts_with_its_loan() {
+    let server = Server::start().await;
+    let db = &server.app.db;
+    let (checking, loan) = with_a_loan(db, Kind::Loan, "Car", true).await;
+    let now = load(db, TODAY).await.now();
+    check(&now);
+    // The same amounts on the same days say which loan it is.
+    assert_eq!(find(&now, "LAKESHORE"), []);
+    let car = &now.loans[0];
+    assert_eq!((car.id, car.cost(), car.to_send()), (loan, 40_000, 0));
+    assert_eq!((now.total_allocated(), now.pay_down()), (0, 40_000));
+    assert_eq!((now.total_spent(), now.left()), (30_000, 130_000));
+    assert_eq!(now.debt_words(), "1 card and 1 loan");
+    // On the day before, it's still to come. The next plan has nothing due yet.
+    let before = load(db, date(2026, 12, 19)).await.now();
+    assert_eq!(before.loans[0].cost(), 40_000);
+
+    // The additional payment comes on top, and paying it changes nothing.
+    let plan = CardPlan {
+        extra: 10_000,
+        rate: Some(600),
+        ..CardPlan::default()
+    };
+    plan::choose_card(db, now.start, loan, plan).await.unwrap();
+    let now = load(db, TODAY).await.now();
+    check(&now);
+    assert_eq!((now.loans[0].to_send(), now.left()), (10_000, 120_000));
+    let extra = (date(2026, 12, 22), 10_000);
+    save(db, checking, &[(extra.0, -extra.1, "CAR LOAN XFER")]).await;
+    save(db, loan, &[(extra.0, extra.1, "PRINCIPAL")]).await;
+    let now = load(db, TODAY).await.now();
+    check(&now);
+    assert_eq!((now.loans[0].to_send(), now.left()), (0, 120_000));
+    assert_eq!(now.total_spent(), 30_000);
+
+    // 9,500 at 6%, with 400 a month and 100 every two weeks, takes a bit over 16 months.
+    let done = now.loans[0].payoff(TODAY, now.every());
+    let Some(Payoff::Around(done)) = done else {
+        panic!("{done:?}");
+    };
+    assert_eq!(done, date(2028, 5, 26));
+
+    // Without the loan, it's a bill like any other.
+    accounts::change(db, loan, Kind::Loan, false).await.unwrap();
+    let now = load(db, TODAY).await.now();
+    check(&now);
+    assert_eq!((now.total_allocated(), now.pay_down()), (40_000, 0));
+}
+
+#[tokio::test]
+async fn people_choose_what_pays_a_loan() {
+    let server = Server::start().await;
+    let db = &server.app.db;
+    let (checking, loan) = with_a_loan(db, Kind::Mortgage, "Our home", false).await;
+    let now = load(db, TODAY).await.now();
+    assert_eq!((now.total_allocated(), now.loans[0].cost()), (40_000, 0));
+    let item = now.allocated[0].item.unwrap();
+    assert!(loans::choose_payment(db, loan, Some(item)).await.unwrap());
+    let now = load(db, TODAY).await.now();
+    check(&now);
+    assert_eq!((now.total_allocated(), now.loans[0].cost()), (0, 40_000));
+    // It stays that way after an import, and goes back if a person says so.
+    save(db, checking, &[(TODAY, -100, "GUM")]).await;
+    assert_eq!(load(db, TODAY).await.now().loans[0].cost(), 40_000);
+    assert!(loans::choose_payment(db, loan, None).await.unwrap());
+    let now = load(db, TODAY).await.now();
+    assert_eq!((now.total_allocated(), now.loans[0].cost()), (40_000, 0));
+    assert!(
+        !loans::choose_payment(db, checking, Some(item))
+            .await
+            .unwrap()
+    );
+
+    // One payment by itself. A payment that people typed is the same money.
+    let plan = CardPlan {
+        minimum: Some(5_000),
+        due_day: Some(28),
+        ..CardPlan::default()
+    };
+    plan::choose_card(db, now.start, loan, plan).await.unwrap();
+    let left = load(db, TODAY).await.now().left();
+    let once = [(date(2026, 12, 24), -5_000, "CHECK 118")];
+    save(db, checking, &once).await;
+    let now = load(db, TODAY).await.now();
+    assert_eq!(now.left(), left - 5_000);
+    let id = sqlx::query_scalar("SELECT id FROM transactions WHERE description = 'CHECK 118'");
+    let id: i64 = id.fetch_one(db).await.unwrap();
+    assert!(loans::choose_loan(db, id, Some(loan)).await.unwrap());
+    assert!(!loans::choose_loan(db, id, Some(checking)).await.unwrap());
+    let now = load(db, TODAY).await.now();
+    check(&now);
+    assert_eq!((now.left(), now.loans[0].to_send()), (left, 0));
+}
+
+#[tokio::test]
+async fn borrowing_from_a_credit_line_is_not_income() {
+    let server = Server::start().await;
+    let db = &server.app.db;
+    let (checking, line) = with_a_loan(db, Kind::CreditLine, "HELOC", true).await;
+    let left = load(db, TODAY).await.now().left();
+    let day = date(2026, 12, 23);
+    save(
+        db,
+        line,
+        &[
+            (day, -50_000, "ADVANCE"),
+            (day, -7_000, "ROOF REPAIR"),
+            (day, -4_000, "INTEREST CHARGE"),
+        ],
+    )
+    .await;
+    save(db, checking, &[(day, 50_000, "ONLINE TRANSFER")]).await;
+    let now = load(db, TODAY).await.now();
+    check(&now);
+    assert_eq!(now.came_in(), 200_000);
+    let line = &now.loans[0];
+    assert_eq!((line.borrowed, line.drawn), (57_000, 50_000));
+    // What was moved can be spent, like money that comes back from savings. The roof is only
+    // in the balance.
+    assert_eq!((now.saving(), now.left()), (0, left + 50_000));
+}
+
+#[tokio::test]
+async fn a_loan_and_its_property_are_filled_in_on_the_plan() {
+    let server = Server::start().await;
+    let mut jon = server.ready().await;
+    let db = &server.app.db;
+    let today = jiff::ZonedDateTime::now().date();
+    let checking = account(db, "Checking", Kind::Checking).await;
+    let last = today.saturating_sub(10.days());
+    save(db, checking, &monthly(last, 500_000, "Paycheck")).await;
+    let paid = today.saturating_sub(5.days());
+    save(db, checking, &monthly(paid, -200_000, "BIG BANK")).await;
+    let fields = [
+        ("name", "Mortgage"),
+        ("kind", "mortgage"),
+        ("balance", "250000"),
+    ];
+    let added = jon.submit("/accounts/new?kind=loan", "/accounts/new", &fields);
+    let to = added.await.location().to_owned();
+    assert_eq!(to, "/plan?edit=2#card-2-part");
+    let page = jon.get("/plan?edit=2").await.body;
+    for words in [
+        "Credit Cards &amp; Loans",
+        "Big Bank, $2,000.00 a month",
+        "Add value",
+        "Not in the plan until you choose it",
+    ] {
+        assert!(page.contains(words), "{words}");
+    }
+    let item = load(db, today).await.now().allocated[0].item.unwrap();
+    let item = item.to_string();
+    let path = "/plan/card/2/details";
+    let send = |payment: &str, rate: &str, property: &str, value: &str| {
+        [
+            ("payment", payment.to_owned()),
+            ("minimum", String::new()),
+            ("due_day", String::new()),
+            ("rate", rate.to_owned()),
+            ("property", property.to_owned()),
+            ("value", value.to_owned()),
+        ]
+    };
+    macro_rules! submit {
+        ($fields:expr) => {{
+            let fields = $fields;
+            let fields: Vec<(&str, &str)> = fields.iter().map(|(n, v)| (*n, v.as_str())).collect();
+            jon.submit("/plan", path, &fields).await
+        }};
+    }
+    let odd = submit!(send(&item, "6", "", "lots"));
+    assert_eq!(odd.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(odd.body.contains("Enter an amount, such as 390,000."));
+    let saved = submit!(send(&item, "6", "", "390,000"));
+    assert_eq!(saved.location(), "/plan#card-2-part");
+    let now = load(db, today).await.now();
+    let home = now.loans[0].property.as_ref().unwrap();
+    assert_eq!(
+        (home.value, home.owned()),
+        (Some(39_000_000), Some(14_000_000))
+    );
+    assert_eq!((now.total_allocated(), now.pay_down()), (0, 200_000));
+    let page = jon.get("/plan").await.body;
+    for words in ["$390,000", "Yours after the loan", "$140,000", "6.00%"] {
+        assert!(page.contains(words), "{words}");
+    }
+    let worth = jon.get("/net-worth").await.body;
+    assert!(worth.contains("$140,000"));
+
+    // The same house again changes its value, and never adds a second one.
+    let home = home.id.to_string();
+    submit!(send(&item, "6", &home, "400000")).location();
+    let odd = submit!(send(&item, "6", "", "410000"));
+    assert!(odd.body.contains("Choose the property that is worth this."));
+    submit!(send(&item, "6", "", "400000")).location();
+    let all = accounts::list(db).await.unwrap();
+    assert_eq!(all.len(), 3);
+    assert!(load(db, today).await.now().loans[0].property.is_none());
+    submit!(send(&item, "6", &home, "")).location();
+    let now = load(db, today).await.now();
+    let home = now.loans[0].property.as_ref().unwrap();
+    assert_eq!(home.value, Some(40_000_000));
+    // The page of a payment says where it goes.
+    let page = jon.get(&format!("/recurring/{item}")).await.body;
+    assert!(page.contains("Pays off"));
 }

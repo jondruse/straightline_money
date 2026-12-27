@@ -451,7 +451,10 @@ fn guess_kind(name: &str, balance: Option<Money>) -> Kind {
     let name = name.to_lowercase();
     let words: Vec<&str> = name.split(|c: char| !c.is_alphanumeric()).collect();
     let has = |any: &[&str]| any.iter().any(|w| words.contains(w));
-    if has(&["mortgage", "heloc"]) || name.contains("home loan") {
+    let is_line = ["home equity", "equity line", "line of credit"];
+    if has(&["heloc"]) || is_line.iter().any(|w| name.contains(w)) {
+        Kind::CreditLine
+    } else if has(&["mortgage"]) || name.contains("home loan") {
         Kind::Mortgage
     } else if has(&["loan", "loans", "lending"]) {
         Kind::Loan
@@ -544,6 +547,8 @@ mod tests {
             ("Platinum", -5000, Kind::CreditCard),
             ("Home Loan", 0, Kind::Mortgage),
             ("Auto Loan 22", -1, Kind::Loan),
+            ("HELOC 0042", -1, Kind::CreditLine),
+            ("Home Equity Line", -1, Kind::CreditLine),
             ("Roth IRA", 1, Kind::Other),
             ("Miranda", 1, Kind::Checking),
         ] {

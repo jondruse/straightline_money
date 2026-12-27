@@ -5,6 +5,7 @@
 {% block title %}Plan{% endblock %}
 {% block at_plan %} class="on" aria-current="page"{% endblock %}
 {% block tab_plan %} aria-current="page"{% endblock %}
+{% macro edit(id, words) %}<a class="quiet-link" href="/plan?edit={{ id }}#card-{{ id }}-part" hx-get="/plan?edit={{ id }}">{{ crate::ui::icon("plus", 16, 2.2) }}{{ words }}</a>{% endmacro %}
 {% block main %}
 {% if needs_someone %}<a class="note attention" href="/accounts">{{ crate::ui::icon("alert", 18, 2.2) }}<span>A bank connection needs you</span><b>See what to do</b></a>{% endif %}
 <header class="page-head with-action"><div><h1>{% if is_now() %}{% if now.by_pay %}Plan until payday{% else %}Plan for this month{% endif %}{% else if now.by_pay %}Earlier pay period{% else %}Earlier month{% endif %}</h1><span>{% if is_now() %}{% if now.by_pay %}Current pay period, {% endif %}{% endif %}{{ days() }}</span></div>
@@ -28,7 +29,7 @@
       </div>
       {% endif %}
       <div>
-        <h2>{% if is_now() %}Recent income{% else %}Income{% endif %}</h2>
+        <h2 class="with-link">{% if is_now() %}Recent income{% else %}Income{% endif %}<a href="/income">See all</a></h2>
         {% let (income, more, rest) = income() %}
         {% for (day, name, minor) in income %}<div class="income"><span class="look look-income">{{ crate::ui::icon("income", 18, 2.0) }}</span><span class="row-words"><span>{{ name }}</span><small>{{ day.strftime("%a, %b %-d") }}</small></span><b class="plus">+{{ now.money(*minor) }}</b></div>{% endfor %}
         {% if more > 0 %}<p class="help">And {{ more }} more, {{ now.money(rest) }} together</p>{% endif %}
@@ -49,9 +50,8 @@
       {% endif %}
     </section>
     <p class="link-step"><b>{{ now.money(now.after_bills()) }}</b> left after bills</p>
-    {% if !cards.is_empty() %}
     <section class="plan-cards" aria-labelledby="cards">
-      <div class="sec-head bare"><div><h2 id="cards">Credit cards</h2><span>{% if let Some(owed) = now.owed() %}You {% if is_now() %}owe{% else %}owed{% endif %} {{ now.money(*owed) }} on {{ crate::ui::counted(cards.len(), "card") }}{% else %}{{ crate::ui::counted(cards.len(), "card") }}{% endif %}</span></div>{% if is_now() %}<span>{% if now.to_pay_cards() > 0 %}Send <b>{{ now.money(now.to_pay_cards()) }}</b> before {% if now.by_pay %}payday{% else %}the month ends{% endif %}{% else %}Nothing to send now{% endif %}</span>{% endif %}</div>
+      <div class="sec-head bare"><div><h2 id="cards">Credit Cards &amp; Loans</h2><span>{% if cards.is_empty() && loans.is_empty() %}Nothing owed here yet{% else if let Some(owed) = now.owed() %}You {% if is_now() %}owe{% else %}owed{% endif %} {{ now.money(*owed) }} on {{ now.debt_words() }}{% else %}{{ now.debt_words() }}{% endif %}</span></div>{% if is_now() && !(cards.is_empty() && loans.is_empty()) %}<span>{% if now.to_pay_cards() > 0 %}Send <b>{{ now.money(now.to_pay_cards()) }}</b> before {% if now.by_pay %}payday{% else %}the month ends{% endif %}{% else %}Nothing to send now{% endif %}</span>{% endif %}</div>
       {% for c in cards %}
       <article class="card plan-card" id="card-{{ c.id }}-part" aria-label="{{ c.name }}">
         <div class="owe">
@@ -76,9 +76,40 @@
         {% endif %}
       </article>
       {% endfor %}
+      {% for c in loans %}
+      <article class="card plan-card" id="card-{{ c.id }}-part" aria-label="{{ c.name }}">
+        <div class="owe">
+          <div class="plastic-head"><span class="look look-loan">{{ crate::ui::icon(c.icon(), 18, 2.0) }}</span><h3><a class="plain" href="/accounts/{{ c.id }}">{{ c.name }}</a></h3>{% if is_now() %}{% if c.details.is_some() %}<a class="square" href="/plan" hx-get="/plan" aria-label="Close the details of {{ c.name }}">{{ crate::ui::icon("close", 17, 1.9) }}</a>{% else %}<a class="square" href="/plan?edit={{ c.id }}#card-{{ c.id }}-part" hx-get="/plan?edit={{ c.id }}" aria-label="Edit the details of {{ c.name }}">{{ crate::ui::icon("edit", 17, 1.9) }}</a>{% endif %}{% endif %}</div>
+          <div class="stat"><span class="help">Balance</span>{% if let Some(balance) = c.balance %}<b class="big-sum">{{ balance }}</b>{% else %}<a class="quiet-link" href="/accounts/{{ c.id }}">Add balance</a>{% endif %}{% if let Some((words, is_good)) = c.trend %}<span class="trend{% if *is_good %} good{% endif %}">{{ words }}</span>{% endif %}</div>
+          <div class="stats"><div class="stat"><span class="help">Interest rate</span>{% if let Some(rate) = c.rate %}<b>{{ rate }}%</b>{% else if is_now() %}{% call edit(c.id, "Add rate") %}{% endcall %}{% else %}<b>–</b>{% endif %}</div>
+            {% if c.is_line %}<div class="stat"><span class="help">New spending</span><b>{{ c.borrowed }}</b></div>{% endif %}
+            {% if c.can_have_home %}<div class="stat"><span class="help">Property value</span>{% if let Some(home) = c.home %}<a class="plain" href="/accounts/{{ home.id }}"><b>{% if let Some(value) = home.value %}{{ crate::ui::whole(*value) }}{% else %}Add value{% endif %}</b></a>{% else if is_now() %}{% call edit(c.id, "Add value") %}{% endcall %}{% else %}<b>–</b>{% endif %}</div>{% endif %}
+            {% if let Some(home) = c.home %}{% if let Some(owned) = home.owned %}<div class="stat wide"><span class="help">Yours after {% if home.shared %}all its loans{% else %}the loan{% endif %}</span><b>{{ crate::ui::whole(*owned) }}</b></div>{% endif %}{% endif %}</div>
+        </div>
+        <div class="pay">
+          <div class="pay-line"><span><span>{% if let Some(id) = c.item %}<a class="plain" href="/recurring/{{ id }}">Regular payment</a>{% else %}Regular payment{% endif %}</span><small>{{ c.payment_words }}</small></span>{% if let Some(payment) = c.payment %}<b{% if !c.is_counted %} class="aside"{% endif %}>{{ payment }}</b>{% else if is_now() %}{% call edit(c.id, "Choose payment") %}{% endcall %}{% endif %}</div>
+          {% if let Some(s) = c.extra %}
+          {% if is_now() %}<div class="pay-line"><span><label for="{{ s.id }}">Additional payment</label><small>{{ c.pace }}</small>{% call st::problem(s) %}{% endcall %}</span>{% call st::stepper(s, shell.csrf) %}{% endcall %}</div>
+          {% else %}<div class="pay-line"><span><span>Additional payment</span></span><b>{{ c.planned_extra }}</b></div>{% endif %}
+          {% else %}<div class="pay-line"><span><span>Additional payment</span><small>Nothing left to pay off</small></span><b class="aside">{{ c.planned_extra }}</b></div>{% endif %}
+          {% if is_now() %}<div class="send"><p><span>{{ c.send_label }}</span><b>{{ c.send }}</b></p>{% for words in c.send_notes %}<span>{{ words }}</span>{% endfor %}</div>{% endif %}
+        </div>
+        {% if let Some((fields, problems)) = c.details %}
+        <form class="card-details" method="post" action="/plan/card/{{ c.id }}/details" hx-post="/plan/card/{{ c.id }}/details"><input type="hidden" name="csrf" value="{{ shell.csrf }}">
+          <div class="field"><label for="payment">Regular payment</label><select class="in" id="payment" name="payment"><option value="">Not in this list</option>{% for (id, words) in choices.payments %}<option value="{{ id }}"{% if crate::ui::same(fields.payment, id) %} selected{% endif %}>{{ words }}</option>{% endfor %}</select><span class="help">It then counts here, and not in Bills &amp; Recurring.</span></div>
+          <div class="three">{% call f::text("minimum", "Or type the payment", fields.minimum, "text", problems.minimum) %}{% endcall %}{% call f::text("due_day", "Due day of the month", fields.due_day, "text", problems.due_day) %}{% endcall %}{% call f::text("rate", "Interest rate, %", fields.rate, "text", problems.rate) %}{% endcall %}</div>
+          {% if c.can_have_home %}
+          <div class="pair">{% if !choices.properties.is_empty() %}<div class="field"><label for="property">Property</label><select class="in" id="property" name="property"><option value="">None</option>{% for (id, name) in choices.properties %}<option value="{{ id }}"{% if crate::ui::same(fields.property, id) %} selected{% endif %}>{{ name }}</option>{% endfor %}<option value="new"{% if fields.property == "new" %} selected{% endif %}>Another one</option></select></div>{% endif %}{% call f::text("value", "Property value", fields.value, "text", problems.value) %}{% endcall %}</div>
+          <span class="help">The property is an account too, so its value counts in your net worth.</span>
+          {% endif %}
+          <div class="actions"><button class="btn pri">Save</button><a class="btn" href="/plan" hx-get="/plan">Cancel</a></div>
+        </form>
+        {% endif %}
+      </article>
+      {% endfor %}
+      {% if is_now() %}<a class="quiet-link add-debt" href="/accounts/new?kind=loan">{{ crate::ui::icon("plus", 16, 2.2) }}Add a card or loan</a>{% endif %}
     </section>
-    <p class="link-step"><b>{{ now.money(now.after_cards()) }}</b> left after card payments</p>
-    {% endif %}
+    {% if !(cards.is_empty() && loans.is_empty()) %}<p class="link-step"><b>{{ now.money(now.after_cards()) }}</b> left after cards and loans</p>{% endif %}
     <section class="card clip" aria-labelledby="savings">
       <div class="sec-head"><div><h2 id="savings">Savings</h2><b class="amount">{{ now.money(now.saving()) }}</b></div>{% if now.saving() != 0 %}<span>{% if now.saved() != 0 %}{{ now.money(now.saved()) }} moved{% endif %}{% if is_now() && now.to_save() > 0 %}{% if now.saved() != 0 %}, {% endif %}<b>{{ now.money(now.to_save()) }}</b> to go{% endif %}</span>{% endif %}</div>
       <div class="funds">

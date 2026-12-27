@@ -53,7 +53,7 @@
         <span class="row-words"><a href="/accounts/{{ a.id }}">{{ a.name }}</a><small>{% if let Some(bank) = a.institution %}{{ bank }}{% if !a.connected %}, {% endif %}{% endif %}{% if !a.connected %}{% if a.institution.is_none() %}Not updated by itself{% else %}not updated by itself{% endif %}{% endif %}</small></span>
         <form class="account-form" method="post" action="/accounts/{{ a.id }}" hx-post="/accounts/{{ a.id }}" hx-trigger="change" hx-target="#accounts" hx-select="#accounts" hx-swap="outerHTML">
           <input type="hidden" name="csrf" value="{{ shell.csrf }}">
-          <select class="sel" id="kind-{{ a.id }}" name="kind" aria-label="Type of {{ a.name }}">{% for k in Kind::ALL %}<option value="{{ k.name() }}"{% if a.is_kind(k) %} selected{% endif %}>{{ k.label() }}</option>{% endfor %}</select>
+          <select class="sel kind" id="kind-{{ a.id }}" name="kind" aria-label="Type of {{ a.name }}">{% for k in Kind::ALL %}<option value="{{ k.name() }}"{% if a.is_kind(k) %} selected{% endif %}>{{ k.label() }}</option>{% endfor %}</select>
           <span class="sum">{% if let Some(balance) = a.balance %}{{ balance }}{% else %}<a href="/accounts/{{ a.id }}">Add balance</a>{% endif %}</span>
           <input class="sw" id="tracked-{{ a.id }}" type="checkbox" role="switch" name="tracked" value="yes" aria-label="Track {{ a.name }}"{% if a.tracked %} checked{% endif %}>
           <noscript><button class="btn">Save</button></noscript>
@@ -72,7 +72,7 @@
       {% endfor %}
     </section>
     {% endfor %}
-    <section class="card"><a class="row" href="/accounts/new"><span class="tile">{{ crate::ui::icon("plus", 20, 2.0) }}</span><span class="row-words"><span>Add a house, car or cash</span></span></a></section>
+    <section class="card"><a class="row" href="/accounts/new"><span class="tile">{{ crate::ui::icon("plus", 20, 2.0) }}</span><span class="row-words"><span>Add a loan, house, car or cash</span></span></a></section>
   </div>
   <aside class="column">
     {% if let Some(w) = worth %}
@@ -100,6 +100,12 @@
         <details class="stop"><summary class="quiet">Disconnect</summary><form method="post" action="/connections/{{ c.id }}/disconnect"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><span class="help">Your accounts and transactions stay, but stop updating. Also disable the connection at SimpleFIN.</span><button class="btn danger">Disconnect SimpleFIN</button></form></details></div>
     </section>
     {% endfor %}
+    {% if !connections.is_empty() && !deleted.is_empty() %}
+    <details class="card stop deleted"><summary class="card-foot quiet">Deleted accounts</summary>
+      {% for (id, name) in deleted %}<div class="row"><span class="row-words"><span>{{ name }}</span></span><form method="post" action="/accounts/deleted/restore"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><input type="hidden" name="id" value="{{ id }}"><button class="btn">Sync it again</button></form></div>{% endfor %}
+      <p class="card-foot help">The next sync adds it again, with the history that the bank still sends.</p>
+    </details>
+    {% endif %}
     {% if !connections.is_empty() %}<p class="aside-note">New accounts show up here by themselves.</p>{% endif %}
   </aside>
 </div>

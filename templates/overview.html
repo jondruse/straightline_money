@@ -33,7 +33,7 @@
 <div class="row-of-some">
 {% if let Some(s) = spending %}
 <section class="card padded" aria-labelledby="spending">
-  <div class="cost flat"><div><h2 id="spending"><span data-chart-label>Spending in {{ s.month.strftime("%B") }}</span></h2><p><b data-chart-value>{{ crate::ui::whole(s.spent) }}</b></p>{% if let Some(words) = s.change %}<span class="help">{{ words }}</span>{% endif %}</div><a href="/spending">See all</a></div>
+  <div class="cost flat"><div><h2 id="spending"><span data-chart-label>Spending in {{ s.month.strftime("%B") }}</span></h2><p><b data-chart-value>{{ crate::ui::whole(s.spent) }}</b></p>{% if let Some(words) = s.change %}<span class="help">{{ words }}</span>{% endif %}</div></div>
   {% if s.plot.other.is_some() %}<div class="keys"><span><i></i>{{ s.month.strftime("%B") }}</span><span><i class="then"></i>{{ s.before.strftime("%B") }}</span></div>{% endif %}
   <div class="chart light">
     {% call chart::line(s.plot, "Spending so far this month") %}{% endcall %}

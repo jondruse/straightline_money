@@ -16,8 +16,8 @@ A loan is different. The app does not see the purchase that the loan paid for.
 
 - Two transactions that match are a transfer. They count as neither spending nor income.
 - They match if the amounts are equal, the days are not more than 5 days apart, and one description sounds like a transfer.
-- The part of a card payment that decreases an older balance is not spending. It is the card pay-down in the [plan](../features/plan.md).
-- The payment of a loan or a mortgage counts as spending.
+- The part of a card payment that decreases an older balance is not spending. It is in the amount for cards and loans in the [plan](../features/plan.md).
+- The payment of a loan or a mortgage counts as spending. [Loans are next to the cards in the plan](0013-loans-in-the-plan.md) tells where the plan shows it.
 
 ## Alternatives
 

@@ -1,0 +1,36 @@
+{% extends "app.html" %}
+{% block title %}Income{% endblock %}
+{% block at_income %} class="on" aria-current="page"{% endblock %}
+{% block tab_more %} aria-current="page"{% endblock %}
+{% macro row(d) %}<a class="row" href="/transactions/{{ d.id }}?back={{ back|urlencode_strict }}"><span class="look look-{% if d.why.is_some() %}none{% else %}income{% endif %}">{{ crate::ui::icon("income", 18, 2.0) }}</span><span class="row-words"><span>{{ d.payee }}</span><small>{{ d.day.strftime("%a, %b %-d") }}, {{ d.account }}{% if d.why.is_some() %}. {{ d.reason() }}{% endif %}</small></span><span class="sum{% if d.why.is_some() %} aside{% else %} plus{% endif %}">{% if d.amount.minor > 0 %}+{% endif %}{{ d.amount }}</span></a>{% endmacro %}
+{% block main %}
+<header class="page-head with-action"><div><h1>Income</h1></div><a class="btn" href="/plan">{{ crate::ui::icon("budget", 18, 1.9) }}Plan</a></header>
+{% if !has_accounts %}
+<section class="card padded nothing"><h2>Nothing to show yet</h2><p>Paychecks and other income show up here once your transactions are in.</p><div><a class="btn pri mid" href="/accounts">Go to accounts</a></div></section>
+{% else %}
+<div class="two number-first">
+  <div class="column">
+    {% for p in periods %}
+    <section class="card clip" aria-label="{{ days(p) }}">
+      <div class="group-head"><h2>{% if is_first_page && loop.first %}{% if by_pay %}This pay period, {% else %}This month, {% endif %}{% endif %}{{ days(p) }}</h2><span>{{ p.total }}</span></div>
+      {% for d in p.income %}{% call row(d) %}{% endcall %}{% endfor %}
+      {% if p.income.is_empty() %}<p class="card-foot help">Nothing came in.</p>{% endif %}
+      {% if !p.others.is_empty() %}<details class="rest"><summary>{{ p.others.len() }} not counted</summary>{% for d in p.others %}{% call row(d) %}{% endcall %}{% endfor %}</details>{% endif %}
+    </section>
+    {% endfor %}
+    {% if newer.is_some() || older.is_some() %}
+    <nav class="footer" aria-label="Pages">{% if let Some(n) = newer %}<a class="btn" href="/income?page={{ n }}">Newer</a>{% else %}<span></span>{% endif %}{% if let Some(n) = older %}<a class="btn" href="/income?page={{ n }}">Older</a>{% endif %}</nav>
+    {% endif %}
+  </div>
+  <aside class="column">
+    <section class="ink padded">
+      <div class="total"><span class="ink-label">{% if by_pay %}This pay period{% else %}This month{% endif %}</span><b>{{ crate::ui::whole(now) }}</b></div>
+      {% if let Some((each, count)) = usual %}<div class="figure"><span>Average of the last {{ count }}</span><strong>{{ crate::ui::whole(*each) }}</strong></div>{% endif %}
+      <div class="figure"><span>So far in {{ today.year() }}</span><strong>{{ crate::ui::whole(this_year) }}</strong></div>
+      {% if let Some((day, much)) = next %}<div class="figure"><span>Next payday, {{ day.strftime("%b %-d") }}</span>{% if let Some((money, about)) = much %}<strong>{% if *about %}~{% endif %}{{ crate::ui::whole(*money) }}</strong>{% endif %}</div>{% endif %}
+    </section>
+    <p class="aside-note">Something here isn’t income? Select it, then choose Transfer or a category for spending. To add something that isn’t counted, choose Income.</p>
+  </aside>
+</div>
+{% endif %}
+{% endblock %}

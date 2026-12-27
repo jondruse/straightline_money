@@ -148,6 +148,8 @@ struct AccountsPage {
     connections: Vec<Status>,
     /// Accounts from files that a synced one could be the same as.
     from_files: Vec<(i64, String)>,
+    /// Synced accounts that people deleted.
+    deleted: Vec<(String, String)>,
     key_file: String,
     news: News,
     simplefin: &'static str,
@@ -177,6 +179,7 @@ pub async fn page(
         groups,
         connections: sync::statuses(&app.db).await?,
         from_files,
+        deleted: accounts::deleted(&app.db).await?,
         key_file: app.config.key_file.display().to_string(),
         news,
         simplefin: SIMPLEFIN,

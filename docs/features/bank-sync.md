@@ -22,6 +22,8 @@ The first sync gets approximately 90 days of history. For older transactions, [i
 
 SimpleFIN does not send the type of an account. Straightline uses the name to find the type, so make sure that each type is correct. You can also set an account to off. Straightline does not count that account.
 
+If you [delete an account](accounts-and-net-worth.md#delete-an-account), the next sync does not add it again.
+
 If you have the same account from a file, you can combine the two accounts. Your categories stay, and duplicates are removed. You cannot undo this step.
 
 ## Pending transactions

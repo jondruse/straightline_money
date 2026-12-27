@@ -17,7 +17,7 @@ use crate::{
 pub const GROUPS: [(&str, &[Kind]); 5] = [
     ("Cash", &[Kind::Checking, Kind::Savings]),
     ("Credit cards", &[Kind::CreditCard]),
-    ("Loans", &[Kind::Loan, Kind::Mortgage]),
+    ("Loans", &[Kind::Loan, Kind::CreditLine, Kind::Mortgage]),
     ("Property", &[Kind::Property]),
     ("Other", &[Kind::Other]),
 ];
@@ -45,7 +45,7 @@ impl Account {
     /// Whether its transactions say how its balance changes. Banks don't agree on that for
     /// loans, and a house has none.
     fn adds_up(&self) -> bool {
-        !matches!(self.kind, Kind::Loan | Kind::Mortgage | Kind::Property)
+        !self.kind.is_loan() && self.kind != Kind::Property
     }
 
     fn sum(&self, day: Date) -> i64 {
@@ -108,9 +108,10 @@ impl Account {
 
 /// All accounts, by ID.
 pub async fn load(db: &SqlitePool) -> Result<Vec<Account>> {
-    type Row = (i64, String, String, bool, bool);
+    type Row = (i64, String, bool, String, bool, bool);
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT id, kind, currency, tracked, connection_id IS NOT NULL FROM accounts ORDER BY id",
+        "SELECT id, kind, is_credit_line, currency, tracked, connection_id IS NOT NULL
+         FROM accounts ORDER BY id",
     )
     .fetch_all(db)
     .await?;
@@ -136,10 +137,10 @@ pub async fn load(db: &SqlitePool) -> Result<Vec<Account>> {
     };
     let (mut balances, mut moved) = (sorted(balances)?, sorted(moved)?);
     rows.into_iter()
-        .map(|(id, kind, currency, tracked, connected)| {
-            let kind = Kind::from_name(&kind).context("an account has an unknown kind")?;
+        .map(|(id, kind, line, currency, tracked, connected)| {
+            let kind = Kind::from_stored(&kind, line).context("an account has an unknown kind")?;
             let mut balances = balances.remove(&id).unwrap_or_default();
-            if matches!(kind, Kind::Loan | Kind::Mortgage) {
+            if kind.is_loan() {
                 // Banks don't agree on the sign of a loan either, so a loan is always a debt.
                 for (_, minor) in &mut balances {
                     *minor = -minor.saturating_abs();

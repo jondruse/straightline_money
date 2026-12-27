@@ -4,7 +4,7 @@
   {% call al::sum(now) %}{% endcall %}
   <div class="ink-note stack-small">
     <p><a href="/plan">Change the plan</a></p>
-    {% if let Some(owed) = now.owed() %}{% if !now.cards.is_empty() %}<p>You owe {{ crate::ui::whole(now.money(*owed)) }} on {{ crate::ui::counted(now.cards.len(), "card") }}.</p>{% endif %}{% endif %}
+    {% if let Some(owed) = now.owed() %}{% if !now.cards.is_empty() || !now.loans.is_empty() %}<p>You owe {{ crate::ui::whole(now.money(*owed)) }} on {{ now.debt_words() }}.</p>{% endif %}{% endif %}
     {% call al::notes(now, old, day) %}{% endcall %}
   </div>
 </section>

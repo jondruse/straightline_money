@@ -384,9 +384,11 @@ impl Syncer {
             "SELECT EXISTS (SELECT 1 FROM accounts WHERE connection_id = ?1)
                  AND NOT EXISTS (SELECT 1 FROM accounts
                      WHERE connection_id = ?1 AND complete_at IS NULL)
-                 AND NOT EXISTS (SELECT 1 FROM banks WHERE connection_id = ?1 AND NOT EXISTS (
-                     SELECT 1 FROM accounts WHERE connection_id = ?1
-                         AND bank_id = banks.provider_id))",
+                 AND NOT EXISTS (SELECT 1 FROM banks WHERE connection_id = ?1
+                     AND provider_id NOT IN (SELECT bank_id FROM accounts
+                         WHERE connection_id = ?1 AND bank_id IS NOT NULL)
+                     AND provider_id NOT IN (SELECT bank_id FROM deleted_accounts
+                         WHERE bank_id IS NOT NULL))",
         )
         .bind(id)
         .fetch_one(&self.db)
@@ -418,8 +420,9 @@ impl Syncer {
 
     async fn has_new(&self, found: &Fetched) -> Result<bool> {
         for account in &found.accounts {
-            let id = find_account(&mut *self.db.acquire().await?, &account.provider_id).await?;
-            if id.is_none() {
+            let mut db = self.db.acquire().await?;
+            let id = find_account(&mut db, &account.provider_id).await?;
+            if id.is_none() && !is_deleted(&mut db, &account.provider_id).await? {
                 return Ok(true);
             }
         }
@@ -465,6 +468,17 @@ async fn find_account(db: &mut SqliteConnection, provider_id: &str) -> sqlx::Res
         .await
 }
 
+/// Whether a person deleted it, so that it stays away.
+async fn is_deleted(db: &mut SqliteConnection, provider_id: &str) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM deleted_accounts WHERE provider = ? AND provider_id = ?)",
+    )
+    .bind(simplefin::SOURCE.name)
+    .bind(provider_id)
+    .fetch_one(db)
+    .await
+}
+
 /// Saves what came in, and returns how many accounts are new.
 async fn save(db: &mut SqliteConnection, id: i64, found: &Fetched) -> Result<usize> {
     for table in ["banks", "sync_notes"] {
@@ -493,6 +507,7 @@ async fn save(db: &mut SqliteConnection, id: i64, found: &Fetched) -> Result<usi
             .find(|b| Some(&b.provider_id) == account.bank_id.as_ref());
         let account_id = match find_account(db, &account.provider_id).await? {
             Some(known) => known,
+            None if is_deleted(db, &account.provider_id).await? => continue,
             None => {
                 new_accounts += 1;
                 let new = NewAccount {
@@ -532,6 +547,7 @@ async fn save(db: &mut SqliteConnection, id: i64, found: &Fetched) -> Result<usi
     }
     for note in found.notes.iter().chain(&own_notes) {
         let account_id = match &note.account_id {
+            Some(provider_id) if is_deleted(db, provider_id).await? => continue,
             Some(provider_id) => find_account(db, provider_id).await?,
             None => None,
         };
@@ -657,6 +673,17 @@ pub async fn merge(db: &SqlitePool, synced: i64, into: i64) -> Result<bool> {
         .bind(synced)
         .execute(&mut *tx)
         .await?;
+    for link in [
+        "UPDATE recurring SET loan_id = ? WHERE loan_id = ?",
+        "UPDATE transactions SET loan_id = ? WHERE loan_id = ?",
+        "UPDATE accounts SET property_id = ? WHERE property_id = ?",
+    ] {
+        sqlx::query(link)
+            .bind(into)
+            .bind(synced)
+            .execute(&mut *tx)
+            .await?;
+    }
     sqlx::query("DELETE FROM accounts WHERE id = ?")
         .bind(synced)
         .execute(&mut *tx)

@@ -108,6 +108,9 @@ pub struct Transaction {
     pub other_account: Option<String>,
     /// Whether it is spending or income.
     pub counts: bool,
+    /// The loan that it pays, and whether its recurring payment decides that.
+    pub loan: Option<i64>,
+    pub loan_is_regular: bool,
 }
 
 pub struct Chosen {
@@ -118,7 +121,8 @@ pub struct Chosen {
 
 const COLUMNS: &str = "SELECT t.id, t.day, t.description, t.amount, t.currency, t.pending,
     a.name AS account, c.id AS category_id, c.name AS category, c.look, t.category_by,
-    t.is_transfer, (SELECT accounts.name FROM transactions o JOIN accounts
+    t.is_transfer, t.loan_id, (SELECT recurring.loan_id FROM recurring
+        WHERE recurring.id = t.recurring_id) AS regular_loan_id, (SELECT accounts.name FROM transactions o JOIN accounts
         ON accounts.id = o.account_id WHERE o.id = t.transfer_with) AS other_account, ";
 
 impl Transaction {
@@ -132,7 +136,11 @@ impl Transaction {
             }),
             None => None,
         };
+        let regular_loan: Option<i64> = row.try_get("regular_loan_id")?;
+        let loan: Option<i64> = row.try_get("loan_id")?;
         Ok(Self {
+            loan: regular_loan.or(loan),
+            loan_is_regular: regular_loan.is_some(),
             id: row.try_get("id")?,
             day: row
                 .try_get::<String, _>("day")?

@@ -8,10 +8,10 @@ Straightline is an open source money tracker for a household. You run it on your
 
 ## What it does
 
-- It makes a [plan](features/plan.md) for your income until the next payday. The plan shows your bills, what to pay on cards, what to save, and what is safe to spend.
+- It makes a [plan](features/plan.md) for your income until the next payday. The plan shows your bills, what to pay on cards and loans, what to save, and what is safe to spend.
 - It finds your [recurring payments](features/recurring-payments.md), such as rent, bills and subscriptions.
 - It gets data through [bank sync](features/bank-sync.md) or from [files](features/file-import.md).
-- It shows a [calendar and a forecast](features/calendar-and-forecast.md), your [net worth](features/accounts-and-net-worth.md) and your [spending](features/spending.md).
+- It shows your [income](features/income.md), a [calendar and a forecast](features/calendar-and-forecast.md), and your [net worth](features/accounts-and-net-worth.md).
 - It sends [alerts](features/alerts.md) to the places that you select.
 
 Straightline cannot move money, and it cannot cancel a service for you.
@@ -35,26 +35,31 @@ The docs and the app use each of these words with one meaning.
 | Term | Meaning |
 | --- | --- |
 | Account | A bank account, card, loan or thing of value that Straightline knows about |
-| Additional payment | What you pay on a card in addition to the minimum payment and new spending |
+| Additional payment | What you pay in addition to the minimum payment and new spending of a card, or to the regular payment of a loan |
 | Balance | The amount that an account holds on a day, or the amount that you owe |
 | Bills & Recurring | The recurring payments before the next payday |
-| Card pay-down | Money that decreases the balance that a card had before the last payday |
+| Cards & loans | The payments for loans, and the money that decreases the balance that a card had before the last payday |
 | Category | A name for a type of spending or income, such as Groceries |
 | Connection | The link between Straightline and a service that sends bank data |
 | Demo household | Made-up data that you can use to try the app |
 | Forecast | The balance that Straightline expects on each day in the future |
 | Goal | An amount that you want to save, with or without a date |
+| HELOC | A loan for a home that you can borrow from again, up to a limit |
 | Household | All the people who use one Straightline server |
+| Income | Money that arrives, and is not a transfer, a refund or savings |
 | Key | The file that opens the encrypted data in the database |
+| Loan | Money that you borrowed, such as a car loan, a mortgage or a HELOC |
 | Minimum payment | The smallest amount that a card company tells you to pay each month |
-| New spending | Purchases with a card since the last payday, minus refunds |
+| New spending | Purchases with a card since the last payday, minus refunds. For a HELOC, the money that you borrowed |
 | Overview | The page with a summary of all your data |
 | Pay period | The days from one payday to the day before the next payday |
 | Payday | The day when your largest regular income arrives |
 | Payee | The name of the person or company on a transaction |
 | Plan | How the income of one pay period is divided |
+| Property value | What a house is worth |
 | Provider | The part of the code that gets data from one type of source |
 | Recurring payment | A payment that comes again after a regular time |
+| Regular payment | The payment for a loan that comes again after a regular time |
 | Rule | A text that gives a category to each payee that contains it |
 | Safe to spend | The money that remains for all other purchases before the next payday |
 | Spending | All purchases that are not recurring payments |

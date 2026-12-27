@@ -29,11 +29,11 @@
       {% for (day, money) in on_file %}<div class="row slim"><span class="row-words"><span>{{ money }}</span><small>{{ day.strftime("%B %-d, %Y") }}</small></span>{% if !a.connected %}<form method="post" action="/accounts/{{ a.id }}/balance/{{ day }}/delete"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="square" aria-label="Remove the balance on {{ day.strftime("%B %-d, %Y") }}">{{ crate::ui::icon("close", 18, 1.9) }}</button></form>{% endif %}</div>{% endfor %}
     </section>
     {% endif %}
-    {% if a.can_delete() %}<form method="post" action="/accounts/{{ a.id }}/delete"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn danger">Delete this account</button></form>{% endif %}
+    <div><a class="btn danger" href="/accounts/{{ a.id }}/delete">Delete this account</a></div>
   </aside>
 </div>
 {% else %}
-<header class="lead"><h1>Add an account</h1><p>A house, a car, cash, or an account at a bank that you don’t connect.</p></header>
+<header class="lead"><h1>Add an account</h1><p>A loan, a card, a house, cash, or an account at a bank that you don’t connect.</p></header>
 <form class="card padded slim-page" method="post" action="/accounts/new"><input type="hidden" name="csrf" value="{{ shell.csrf }}">
   {% call f::text("name", "Name", fields.name, "text", problems.name) %}{% endcall %}
   <div class="pair"><div class="field"><label for="kind">Type</label><select class="in" id="kind" name="kind">{% for k in Kind::ALL %}<option value="{{ k.name() }}"{% if fields.kind == k.name() %} selected{% endif %}>{{ k.label() }}</option>{% endfor %}</select></div>

@@ -16,6 +16,8 @@
     <p class="help">{{ t.day.strftime("%A, %B %-d, %Y") }}, {{ t.place() }}{% if t.pending %}, pending{% endif %}</p>
     <div class="field"><label for="category">Category</label><select class="in" id="category" name="category">{% call e::options(categories, t.choice()) %}{% endcall %}</select>
       <span class="help">Choose Transfer if you moved this between your own accounts. It then doesn’t count as spending.</span></div>
+    {% if !loans.is_empty() %}<div class="field"><label for="loan">Payment for a loan</label><select class="in" id="loan" name="loan"><option value="">No</option>{% for l in loans %}<option value="{{ l.id }}"{% if l.is_same(t.loan) %} selected{% endif %}>{{ l.name }}</option>{% endfor %}</select>
+      <span class="help">The plan counts it with the loan, and not as a purchase.</span></div>{% endif %}
     <label class="switch"><input class="sw" type="checkbox" role="switch" name="always" value="yes"{% if problem.is_some() %} checked{% endif %}>Use this category every time</label>
     <div class="field if-always"><label for="text">For payees that contain</label><input class="in" id="text" name="text" type="text" value="{{ stem }}" maxlength="100" autocomplete="off"{% if problem.is_some() %} aria-invalid="true" aria-describedby="text-problem"{% endif %}>
       {% if let Some(text) = problem %}{% call p::problem("text-problem", text) %}{% endcall %}{% endif %}

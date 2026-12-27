@@ -1,7 +1,7 @@
 ---
 title: Recurring payments
 summary: How Straightline finds rent, bills and subscriptions, and what it tells you about them.
-keywords: subscriptions, bills, rent, trial, renewal, price increase, cancel, overlap, duplicate
+keywords: subscriptions, bills, rent, trial, renewal, price increase, cancel, loan payment
 ---
 
 A recurring payment comes again after a regular time. Rent, bills and subscriptions are examples. You can see all of them on the **Recurring** page.
@@ -34,9 +34,8 @@ The page shows a message when one of these things occurs:
 | A yearly renewal | 30 days before the date |
 | The end of a free trial | 7 days before the date |
 | A charge after you cancelled | A cancelled payment charges you again |
-| Services that overlap | Two payments are for the same type of service |
 
-You can also get these messages as [alerts](alerts.md), but not the message about services that overlap.
+You can also get these messages as [alerts](alerts.md).
 
 ## What you can record
 
@@ -49,6 +48,10 @@ You can record this data for each payment:
 - Your notes
 
 To get an alert before a payment is due, set **Remind me before it’s due** to **Yes**.
+
+## Payments for a loan
+
+A payment for a loan is on this page, and it shows the loan that it pays. In the plan, it counts with [the loan](plan.md#loans), and not in **Bills & Recurring**.
 
 ## If you cancel a payment
 

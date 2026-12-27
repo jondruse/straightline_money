@@ -388,6 +388,45 @@ async fn disconnecting_keeps_the_data_and_connecting_again_finds_it() {
 }
 
 #[tokio::test]
+async fn a_deleted_account_stays_away_until_someone_wants_it_back() {
+    let bank = a_bank().await;
+    let (server, mut jon, id) = connected(&bank).await;
+    let db = &server.app.db;
+    let all = accounts::list(db).await.unwrap();
+    let card = all.iter().find(|a| a.name == "Cash Back Card").unwrap().id;
+    let path = format!("/accounts/{card}/delete");
+    let page = jon.get(&path).await.body;
+    assert!(page.contains("the next sync doesn’t bring this account back"));
+    jon.submit(&path, &path, &[("sure", "yes")])
+        .await
+        .location();
+    assert!(!find(db, "CARD PAYMENT").await.unwrap().is_transfer);
+    assert!(find(db, "THANK YOU").await.is_none());
+    // Nothing about it comes in, not even a message.
+    bank.change(|i| {
+        let note = json!({"code": "act.failed", "msg": "Try later", "account_id": "A2"});
+        i.errors = vec![note];
+    });
+    for _ in 0..2 {
+        let outcome = server.app.syncer.sync_now(id).await.unwrap();
+        assert_eq!(outcome, Outcome::Done { new_accounts: 0 });
+    }
+    assert_eq!(accounts::list(db).await.unwrap().len(), 1);
+    assert_eq!(number(db, "SELECT COUNT(*) FROM sync_notes").await, 0);
+    // Its bank has no accounts now, but that's no reason to ask for the whole history.
+    let page = jon.get("/accounts").await.body;
+    assert!(page.contains("Deleted accounts") && page.contains("Sync it again"));
+    let again = [("id", "A2")];
+    jon.submit("/accounts", "/accounts/deleted/restore", &again)
+        .await
+        .location();
+    let outcome = server.app.syncer.sync_now(id).await.unwrap();
+    assert_eq!(outcome, Outcome::Done { new_accounts: 1 });
+    assert!(find(db, "THANK YOU").await.is_some());
+    assert!(find(db, "CARD PAYMENT").await.unwrap().is_transfer);
+}
+
+#[tokio::test]
 async fn types_can_be_corrected_and_accounts_switched_off() {
     let bank = a_bank().await;
     bank.add_account("C1", "A3", "Blue Truck", "900.00");

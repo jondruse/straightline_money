@@ -16,7 +16,7 @@
 {% else %}
 <div class="two" id="recurring">
   <div class="column">
-    {% if !news.is_empty() || !overlaps.is_empty() %}
+    {% if !news.is_empty() %}
     <section class="card clip" aria-labelledby="news">
       <div class="group-head"><h2 id="news">Worth a look</h2></div>
       {% for (i, flag) in news %}
@@ -42,13 +42,6 @@
         <a class="row-words" href="/recurring/{{ i.id }}"><span>{{ i.name }} renews {% if crate::ui::same(day, today) %}today{% else %}on {{ day.strftime("%B %-d") }}{% endif %}</span><small>{{ i.price() }} for another year</small></a>
         <div class="actions">{% call seen(i.id, flag.name(), day, "Keep it") %}{% endcall %}</div>
         {% endmatch %}
-      </div>
-      {% endfor %}
-      {% for o in overlaps %}
-      <div class="row news">
-        <span class="look look-{{ o.items[0].look() }}">{{ crate::ui::icon(o.items[0].look(), 18, 2.0) }}</span>
-        <span class="row-words">{% if o.service.is_some() %}<span>You pay for {{ o.items.len() }} that may do the same</span>{% else %}<span>You may be paying for {{ o.items[0].name }} twice</span>{% endif %}<small>{% for i in o.items %}{% if !loop.first %}, {% endif %}<a href="/recurring/{{ i.id }}">{{ i.name }}</a> at {{ i.price() }} {{ i.every.unit() }}{% if o.service.is_none() %}{% if let Some(a) = i.account %} from {{ a.1 }}{% endif %}{% endif %}{% endfor %}</small></span>
-        <div class="actions">{% call seen(o.ids(), "overlap", "", "Keep them") %}{% endcall %}</div>
       </div>
       {% endfor %}
     </section>

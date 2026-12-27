@@ -1,12 +1,14 @@
 ---
 title: Accounts and net worth
 summary: Which accounts Straightline can track, and how it calculates what you own and owe.
-keywords: balance, house, car, cash, loan, mortgage, assets, debt, currency
+keywords: balance, house, car, cash, loan, mortgage, assets, debt, currency, delete, remove, HELOC, property value
 ---
 
 The **Accounts** page shows all your accounts and their balances. An account can come from [bank sync](bank-sync.md) or from a [file](file-import.md). You can also add an account manually, such as a house, a car, cash or a loan.
 
-An account has one of these types: checking, savings, credit card, loan, mortgage, property or something else.
+An account has one of these types: checking, savings, credit card, loan, mortgage, HELOC or credit line, property, or something else.
+
+Loans, mortgages and HELOCs are also in the [plan](plan.md#loans). There you can connect a mortgage to the property that it is for.
 
 ## Balances
 
@@ -30,4 +32,16 @@ Reports use the main currency only. The main currency is the one that most of yo
 
 ## Delete an account
 
-You can delete an account only if you added it manually and it has no transactions.
+Open the account, and select **Delete this account**. The next page shows what Straightline will delete:
+
+- The transactions and balances of the account.
+- The recurring payments that only this account pays.
+- The amounts that you selected for this card or loan in the plan.
+- The amount that you saved for a goal, if the goal uses this account. The goal stays.
+- The property value of a loan, if the account is the property.
+
+You cannot undo this step. [Backups](backups.md) from before this step still contain the account.
+
+If you want to keep the history, set the account to off on the **Accounts** page. It then does not count.
+
+If the account is from bank sync, the next sync does not add it again. To get it back, open **Deleted accounts** on the **Accounts** page, and select **Sync it again**. You get only the history that the bank still sends.

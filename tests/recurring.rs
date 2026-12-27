@@ -123,6 +123,7 @@ async fn finds_what_the_design_shows_in_the_demo() {
     assert_eq!(
         names,
         [
+            "Car Loan Payment",
             "City Water",
             "Electric",
             "Home Loan Payment",
@@ -221,13 +222,10 @@ async fn tells_two_services_from_one_payee_apart() {
             ("Spotify", 1_099, 3),
         ]
     );
-    let overlaps = recurring::overlaps(&items);
-    assert_eq!(overlaps.len(), 1);
-    assert_eq!(overlaps[0].service, None);
 }
 
 #[tokio::test]
-async fn flags_new_missed_and_similar_ones() {
+async fn flags_new_and_missed_ones() {
     let server = Server::start().await;
     let db = &server.app.db;
     let card = account(db, "Card").await;
@@ -258,14 +256,9 @@ async fn flags_new_missed_and_similar_ones() {
     assert!(matches!(flags(&seeds)[..], [Flag::Missed { .. }]));
     assert_eq!(seeds.next(TODAY), None);
     let items = all(db).await;
-    let overlaps = recurring::overlaps(&items);
-    assert_eq!(overlaps[0].service, Some("cloud"));
 
-    // Once dealt with, they don't come back. A third one brings up the overlap again.
+    // Once dealt with, they don't come back.
     for item in &items {
-        recurring::mark_seen(db, item.id, "overlap", "")
-            .await
-            .unwrap();
         for flag in flags(item) {
             let day = flag.day().to_string();
             recurring::mark_seen(db, item.id, flag.name(), &day)
@@ -274,9 +267,6 @@ async fn flags_new_missed_and_similar_ones() {
         }
     }
     assert_eq!(recurring::attention(&all(db).await, TODAY), 0);
-    charge(db, card, &[(42, 199, "PCLOUD"), (12, 199, "PCLOUD")]).await;
-    let items = all(db).await;
-    assert_eq!(recurring::overlaps(&items)[0].items.len(), 3);
 }
 
 #[tokio::test]
@@ -438,7 +428,7 @@ async fn mistakes_in_the_form_are_explained() {
 }
 
 #[tokio::test]
-async fn the_page_can_confirm_dismiss_combine_and_cancel() {
+async fn the_page_can_confirm_dismiss_and_cancel() {
     let server = Server::start().await;
     let db = &server.app.db;
     let mut jon = server.ready().await;
@@ -482,25 +472,14 @@ async fn the_page_can_confirm_dismiss_combine_and_cancel() {
     jon.submit("/recurring", &path, &[]).await.location();
     assert_eq!(one(db, "Corner Coffee").await.state, State::Dismissed);
 
-    let (cloud, play) = (
-        one(db, "Cloud Locker").await.id,
-        one(db, "PlayPort").await.id,
-    );
-    let into = play.to_string();
-    let page = format!("/recurring/{cloud}");
-    let path = format!("{page}/merge");
-    let merged = jon.submit(&page, &path, &[("into", &into)]).await;
-    assert_eq!(merged.location(), format!("/recurring/{into}"));
-    assert_eq!(jon.get(&page).await.status, StatusCode::NOT_FOUND);
-
-    let page = format!("/recurring/{into}");
+    let play = one(db, "PlayPort").await.id;
+    let page = format!("/recurring/{play}");
     let path = format!("{page}/cancel");
     jon.submit(&page, &path, &[]).await.location();
     let page = jon.get("/recurring").await;
     assert!(page.body.contains("Cancelled"));
-    // Both are found again after nothing: the import must not bring back the combined one.
-    charge(db, 1, &[(0, 100, "GUM")]).await;
-    assert!(all(db).await.iter().all(|i| i.name != "Cloud Locker"));
+    // Two that do the same are nothing to talk about.
+    assert!(!page.body.contains("may do the same"));
 }
 
 #[tokio::test]

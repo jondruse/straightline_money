@@ -131,27 +131,6 @@ pub fn plot(
     }
 }
 
-/// Columns that stand on zero, all in percent.
-pub struct Bars {
-    pub ticks: Vec<(String, String)>,
-    /// The middle of each one, and its top.
-    pub bars: Vec<(String, String)>,
-}
-
-pub fn bars(currency: Currency, amounts: &[i64]) -> Bars {
-    let high = amounts.iter().copied().max().unwrap_or(0).max(0);
-    let scale = Scale::new(0, high, unit(currency));
-    let slots = amounts.len().max(1) as f64;
-    let place = |(n, minor): (usize, &i64)| {
-        let middle = (n as f64 + 0.5) / slots;
-        (percent(middle), percent(scale.down(*minor)))
-    };
-    Bars {
-        ticks: scale.ticks(currency),
-        bars: amounts.iter().enumerate().map(place).collect(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -188,7 +167,5 @@ mod tests {
         );
         assert_eq!(drawn.line, "M0.0 200.0L500.0 0.0");
         assert_eq!((drawn.slots, drawn.dot.0.as_str()), (3, "50.00%"));
-        assert_eq!(bars(Currency::USD, &[-100, 40_000]).bars[1].1, "0.00%");
-        assert_eq!(bars(Currency::USD, &[-100, 40_000]).bars[0].1, "100.00%");
     }
 }

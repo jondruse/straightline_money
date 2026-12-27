@@ -1,14 +1,14 @@
 ---
 title: Plan until payday
-summary: How Straightline divides your income into bills, savings, card payments and money that is safe to spend.
-keywords: budget, two piles, allocated, bills, minimum payment, additional payment, interest rate, due day, overview, left to spend, safe to spend, payday, paycheck, income, home, credit card, debt, pay down
+summary: How Straightline divides your income into bills, payments for cards and loans, savings, and money that is safe to spend.
+keywords: budget, two piles, allocated, bills, minimum payment, additional payment, interest rate, due day, overview, left to spend, safe to spend, payday, paycheck, income, home, credit card, debt, pay down, loan, car loan, mortgage, HELOC, credit line, property value, equity
 ---
 
 A plan starts on each payday and ends on the day before the next payday. It divides your income into four amounts:
 
-- **Bills & Recurring:** recurring payments before the next payday.
+- **Bills & Recurring:** recurring payments before the next payday, but not the payments for loans.
+- **Cards & loans:** the payments for your loans, and the money that decreases the older balance of your cards.
 - **Savings:** money that you put away.
-- **Card pay-down:** money that decreases the older balance of your cards.
 - **Safe to spend:** the remaining money. You can use it for all other purchases.
 
 **Plan** is the first page after you log in. It shows your balance and your income first. Then it subtracts each group, and shows how much is left after it. **Overview** shows a summary of the plan together with your other data. The plan operates correctly if you do not give categories to your transactions.
@@ -17,11 +17,11 @@ A plan starts on each payday and ends on the day before the next payday. It divi
 
 You can change these amounts on the **Plan** page:
 
-- The additional payment for each card.
+- The additional payment for each card and each loan.
 - The amount for each goal, if a regular transfer does not fill it.
 - The full amount to save, if you have no goals.
 
-Type an amount, or use the buttons to change it by 25. Straightline saves it immediately. The **+** button stops when no more money is safe to spend, or when the card or the goal needs no more. You can type a larger amount.
+Type an amount, or use the buttons to change it by 25. Straightline saves it immediately. The **+** button stops when no more money is safe to spend, or when the card, the loan or the goal needs no more. You can type a larger amount.
 
 Your amounts stay the same for the next plans until you change them. To go back to the usual amount, make the field empty.
 
@@ -35,7 +35,7 @@ You can change only the plan for the current pay period.
 
 1. Start with the income that arrived since the last payday.
 2. Subtract the recurring payments until the next payday.
-3. Subtract the card pay-down.
+3. Subtract the amount for cards and loans.
 4. Subtract the savings.
 5. Subtract the purchases since the last payday.
 
@@ -43,11 +43,15 @@ The result is the amount that is safe to spend. If your checking accounts do not
 
 ## Bills & Recurring
 
-This group contains the [recurring payments](recurring-payments.md) from each account and card. The page shows the days that have a payment that is not paid yet. Scroll to the side to see more days. An earlier pay period shows the payments that were paid.
+This group contains the [recurring payments](recurring-payments.md) from each account and card. A payment for a loan is not in this group, because it counts with [the loan](#loans). The page shows the days that have a payment that is not paid yet. Scroll to the side to see more days. An earlier pay period shows the payments that were paid.
 
 Some amounts are different each time. For these, Straightline uses the average of the last four charges.
 
-## Credit cards
+## Credit Cards & Loans
+
+This group has a section for each card and each loan. To add one, select **Add a card or loan**.
+
+## Cards
 
 Each card has its own section. The amounts are:
 
@@ -81,6 +85,45 @@ If Straightline knows the balance and the interest rate, it estimates when the o
 
 If you send more than the plan tells you, the page shows the difference. Straightline does not subtract it from the amount that is safe to spend. If the money came from this income, add it to the additional payment.
 
+## Loans
+
+Car loans, mortgages, HELOCs and all other loans are in the same group as your cards. The amounts for a loan are:
+
+- **Balance:** what you owe now, and how it changed in the last three months.
+- **Regular payment:** what you pay each month.
+- **Additional payment:** what you want to pay in addition to the regular payment. It starts at zero.
+
+Click the pencil on the loan to enter the interest rate and to select the regular payment.
+
+### The regular payment
+
+The regular payment is one of your [recurring payments](recurring-payments.md). It counts with its loan, and not in **Bills & Recurring**. Thus, the plan subtracts it only one time. The **Recurring** page and the calendar continue to show it.
+
+Straightline selects the payment automatically if one of these is true:
+
+- The loan account shows the same amounts, not more than 5 days from the day when you paid.
+- The name of the payment contains the name of the loan, and a word such as “payment”.
+
+If Straightline does not find the payment, select it from the list. If the payment is not in the list, type the amount and the due day. Straightline does not change what you selected.
+
+A payment that you make only one time can also go to a loan. Open the transaction, and select the loan at **Payment for a loan**.
+
+### A mortgage and its property value
+
+For a mortgage or a HELOC, you can enter the property value. The page then shows what is yours after the loan is subtracted. If two loans are for the same property, Straightline subtracts both.
+
+The property is an [account](accounts-and-net-worth.md), and it counts in your net worth. If you already added your house, select it. Do not add it again, because your net worth would count it two times.
+
+### Money that you borrow from a HELOC
+
+You can borrow from a HELOC again. **New spending** shows what you borrowed since the last payday. It increases the balance, but it does not decrease the amount that is safe to spend.
+
+If you move money from a HELOC to your checking account, the money is not income. It increases the amount that is safe to spend, because you can use it.
+
+### The date when a loan is paid
+
+If Straightline knows the balance, the interest rate and the payment, it estimates when the loan is paid. The estimate assumes that the full payment goes to the loan. The payment for a mortgage can also include taxes and insurance. The correct date is then later than the estimate.
+
 ## Savings
 
 These items are savings:
@@ -107,7 +150,7 @@ If your pay is late, the plan continues until the pay arrives. Money that is lef
 
 ## Income
 
-Income is money that arrives in your checking accounts. If you have no checking account, Straightline uses your savings accounts. An account that holds the money of a goal does not count. Money that comes back from savings is not income. It decreases the amount that you saved.
+Income is money that arrives in your checking accounts. If you have no checking account, Straightline uses your savings accounts. An account that holds the money of a goal does not count. Money that comes back from savings is not income. It decreases the amount that you saved. To see your income for each pay period, refer to [Income](income.md).
 
 ## The check against your balance
 
@@ -115,7 +158,7 @@ Straightline compares the plan with the balance of your checking accounts. First
 
 - Recurring payments that are not paid yet.
 - Savings that you did not move yet.
-- Money that must go to your cards.
+- Money that must go to your cards and loans.
 
 If the result is less than the plan has, Straightline uses the smaller amount. **Not in checking** shows the difference. This check operates only if Straightline knows the balances.
 
@@ -123,6 +166,8 @@ If the result is less than the plan has, Straightline uses the smaller amount. *
 
 - Decision: [Plan four amounts until payday](../decisions/0011-plan-until-payday.md)
 - Decision: [Plan is the first page, and each card has its own payment](../decisions/0012-plan-first-with-card-payments.md)
+- Decision: [Loans are next to the cards in the plan](../decisions/0013-loans-in-the-plan.md)
 - Decision: [Count loan payments as spending](../decisions/0008-transfers-and-loan-payments.md)
+- Changelog: [Loans in the plan, and an Income page](../changelog/2026-12-27-loans-and-income.md)
 - Changelog: [A new Plan page](../changelog/2026-12-27-new-plan-page.md)
 - Changelog: [A plan until the next payday](../changelog/2026-12-27-plan-until-payday.md)

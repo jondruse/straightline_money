@@ -3,10 +3,11 @@
 Straightline is an open source money tracker for a household. You run it on your own server. It is one small program with one SQLite file, and it supports US banks first.
 
 - **A plan until your next payday:** your bills, what to pay on cards, what to save, and what is safe to spend.
-- **Recurring payments:** Straightline finds rent, bills and subscriptions. It tells you about price increases, renewals and services that overlap.
+- **Recurring payments:** Straightline finds rent, bills and subscriptions. It tells you about price increases and renewals.
 - **Savings goals:** Straightline sets this money aside first.
 - **Calendar and forecast:** when bills are due, and what your accounts will probably hold.
-- **Net worth and spending:** for each month and category.
+- **Income and net worth:** for each pay period and month.
+- **Cards and loans:** the balance, the interest rate and an estimate of when each one is paid.
 - **Alerts:** by email, ntfy or webhook.
 - **Bank sync:** through [SimpleFIN](https://bridge.simplefin.org), or CSV and OFX files from any bank.
 - **A login for each person:** all people in the household see everything.

@@ -1,10 +1,13 @@
 //! The plan for each pay period: how much of the income goes to bills and other recurring
-//! payments, how much to save, how much to pay down on credit cards, and what is safe to spend
-//! until the next payday.
+//! payments, how much to save, how much to pay on credit cards and loans, and what is safe to
+//! spend until the next payday.
 //!
 //! It works without anyone sorting transactions. Purchases count on the day they're made, also
 //! on a card. So paying a card takes nothing away, except the minimum payment and what people
 //! plan to pay on top of it, because only that lowers the balance from before.
+//!
+//! A loan is different. Each payment to it takes something away, and what people borrow from a
+//! credit line does not, because they pay it back over years.
 
 use anyhow::Result;
 use jiff::{ToSpan, civil::Date};
@@ -20,7 +23,7 @@ use crate::{
     months,
     recurring::{self, Item, State},
     transactions::FLOW,
-    worth,
+    ui, worth,
 };
 
 /// How far to look for the next payday.
@@ -34,6 +37,8 @@ const YEAR_DAYS: i64 = 365;
 const TREND_MONTHS: i64 = 3;
 /// How far ahead to look for the day that a card or a goal is done.
 const FARTHEST_PAYOFF: i64 = 3 * YEAR_DAYS;
+/// The same for a loan, in months.
+const LONGEST_LOAN: i64 = 40 * 12;
 const FARTHEST_GOAL: i64 = 50 * YEAR_DAYS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,7 +71,7 @@ impl Allocated {
     }
 }
 
-/// What people plan for a card, and what its statement says.
+/// What people plan for a card or a loan, and what its statement says.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CardPlan {
     /// What to pay on top of the minimum and new spending.
@@ -83,7 +88,7 @@ pub enum Payoff {
     /// With this period's payments.
     Now,
     Around(Date),
-    /// In more than three years, or never.
+    /// In more than three years for a card, or forty for a loan. Or never.
     Far,
 }
 
@@ -182,6 +187,146 @@ impl Card {
                 } else {
                     Payoff::Around(day)
                 });
+            }
+        }
+        Some(Payoff::Far)
+    }
+}
+
+/// The recurring payment that pays a loan.
+#[derive(Clone, Debug)]
+pub struct Regular {
+    pub item: i64,
+    pub name: String,
+    pub cents: i64,
+    pub about: bool,
+    pub a_month: i64,
+    pub next: Option<Date>,
+}
+
+/// The house that a loan is for.
+#[derive(Clone, Debug)]
+pub struct Property {
+    pub id: i64,
+    pub name: String,
+    /// Nothing if nobody knows.
+    pub value: Option<i64>,
+    /// What all loans for it owe together. Nothing if one of them has no balance.
+    pub owed: Option<i64>,
+}
+
+impl Property {
+    /// The part that belongs to the people, and not to the bank.
+    pub fn owned(&self) -> Option<i64> {
+        Some(self.value?.saturating_sub(self.owed?))
+    }
+}
+
+/// A loan, a mortgage or a credit line in one period. What is owed is positive.
+#[derive(Clone, Debug)]
+pub struct Loan {
+    pub id: i64,
+    pub name: String,
+    pub kind: Kind,
+    pub before: Option<i64>,
+    pub owed: Option<i64>,
+    pub trend: Option<(Date, i64)>,
+    /// What people want to pay in addition. The minimum and the due day only count if no
+    /// recurring payment pays this loan.
+    pub plan: CardPlan,
+    pub regular: Option<Regular>,
+    /// The payments of that recurring payment, by day.
+    pub payments: Vec<Allocated>,
+    /// All other payments.
+    pub paid_once: i64,
+    /// What was borrowed from a credit line. It's in the balance, and takes nothing away.
+    pub borrowed: i64,
+    /// The part of it that went to the accounts that this plan is about.
+    pub drawn: i64,
+    pub due: Option<Date>,
+    pub is_due_now: bool,
+    pub property: Option<Property>,
+}
+
+impl Loan {
+    fn older(&self) -> i64 {
+        self.before.map_or(i64::MAX, |minor| minor.max(0))
+    }
+
+    /// What the recurring payment takes in this period.
+    pub fn regular_cost(&self) -> i64 {
+        let all = self.payments.iter();
+        all.fold(0, |sum, a| sum.saturating_add(a.minor))
+    }
+
+    /// The part of the minimum that this plan pays.
+    pub fn minimum(&self) -> i64 {
+        let is_typed = self.regular.is_none() && self.payments.is_empty();
+        let minimum = self.plan.minimum.filter(|_| is_typed && self.is_due_now);
+        minimum.unwrap_or(0).min(self.older())
+    }
+
+    pub fn most_extra(&self) -> i64 {
+        let regular = self.regular_cost().max(0).saturating_add(self.minimum());
+        self.older().saturating_sub(regular).max(0)
+    }
+
+    pub fn extra(&self) -> i64 {
+        self.plan.extra.min(self.most_extra())
+    }
+
+    /// What should go to it, other than the recurring payment.
+    fn planned(&self) -> i64 {
+        self.minimum().saturating_add(self.extra())
+    }
+
+    /// What it takes from the income. What was paid is gone, even if that's more than the plan.
+    pub fn cost(&self) -> i64 {
+        self.regular_cost()
+            .saturating_add(self.planned().max(self.paid_once))
+            .saturating_sub(self.drawn)
+    }
+
+    /// What was paid already.
+    pub fn paid(&self) -> i64 {
+        let paid = self.payments.iter().filter(|a| a.is_paid());
+        paid.fold(self.paid_once, |sum, a| sum.saturating_add(a.minor))
+    }
+
+    pub fn to_send(&self) -> i64 {
+        let open = self.payments.iter().filter(|a| !a.is_paid());
+        open.fold(
+            self.planned().saturating_sub(self.paid_once).max(0),
+            |sum, a| sum.saturating_add(a.minor),
+        )
+    }
+
+    /// The first day that something is due, of what isn't paid yet.
+    pub fn next_due(&self) -> Option<Date> {
+        let open = self.payments.iter().filter(|a| !a.is_paid());
+        let typed = self.due.filter(|_| self.minimum() > self.paid_once);
+        open.map(|a| a.day).chain(typed).min()
+    }
+
+    /// When it's paid off if people pay as much every time, and all of it goes to the loan.
+    /// Nothing if there is no rate, or no payment.
+    pub fn payoff(&self, today: Date, every: i64) -> Option<Payoff> {
+        let (rate, owed) = (i128::from(self.plan.rate?), i128::from(self.owed?));
+        let regular = match &self.regular {
+            Some(regular) => regular.a_month,
+            None => self.plan.minimum.unwrap_or(0),
+        };
+        let extra = i128::from(self.extra()) * i128::from(YEAR_DAYS);
+        let a_month = i128::from(regular) + extra / i128::from(12 * every.max(1));
+        if a_month <= 0 || owed <= 0 {
+            return None;
+        }
+        let mut left = owed;
+        for month in 1..=LONGEST_LOAN {
+            left += left * rate / (12 * 10_000);
+            left -= a_month;
+            if left <= 0 {
+                return Some(Payoff::Around(today.saturating_add(month.months())));
             }
         }
         Some(Payoff::Far)
@@ -315,6 +460,7 @@ pub struct Period {
     pub savings: Vec<Allocated>,
     pub funds: Vec<Fund>,
     pub cards: Vec<Card>,
+    pub loans: Vec<Loan>,
     /// What to save in all. It only counts without goals, which have their own amounts.
     pub chosen_saving: Option<i64>,
     /// What the accounts hold, if all of them say so and the period isn't over.
@@ -349,7 +495,8 @@ impl Period {
 
     /// Whether some of the allocated amounts are estimates.
     pub fn is_about(&self) -> bool {
-        self.allocated.iter().any(|a| a.about)
+        let to_loans = self.loans.iter().flat_map(|l| &l.payments);
+        self.allocated.iter().chain(to_loans).any(|a| a.about)
     }
 
     /// How many days there are from one payday to the next.
@@ -411,21 +558,32 @@ impl Period {
         all.saturating_sub(moved).max(0)
     }
 
-    /// What the cards owe now. Nothing if one of them has no balance.
+    /// What the cards and loans owe now. Nothing if one of them has no balance.
     pub fn owed(&self) -> Option<i64> {
-        self.cards.iter().map(|c| c.owed).sum()
+        let loans = self.loans.iter().map(|l| l.owed);
+        self.cards.iter().map(|c| c.owed).chain(loans).sum()
     }
 
-    /// What lowers the balances from before the period. Never more than there is to pay.
+    /// "2 cards and 1 loan"
+    pub fn debt_words(&self) -> String {
+        let words = [(self.cards.len(), "card"), (self.loans.len(), "loan")];
+        let words = words.into_iter().filter(|(count, _)| *count > 0);
+        let words: Vec<String> = words.map(|(n, word)| ui::counted(n, word)).collect();
+        words.join(" and ")
+    }
+
+    /// What goes to loans, and what lowers the balances that cards had before the period.
     pub fn pay_down(&self) -> i64 {
-        let all = self.cards.iter();
-        all.fold(0, |sum, c| sum.saturating_add(c.pay_down()))
+        let cards = self.cards.iter().map(Card::pay_down);
+        let all = cards.chain(self.loans.iter().map(Loan::cost));
+        all.fold(0, i64::saturating_add)
     }
 
-    /// What still has to go to the cards.
+    /// What still has to go to the cards and loans.
     pub fn to_pay_cards(&self) -> i64 {
-        let all = self.cards.iter();
-        all.fold(0, |sum, c| sum.saturating_add(c.to_send()))
+        let cards = self.cards.iter().map(Card::to_send);
+        let all = cards.chain(self.loans.iter().map(Loan::to_send));
+        all.fold(0, i64::saturating_add)
     }
 
     /// What is left of the income after bills and other recurring payments.
@@ -433,7 +591,7 @@ impl Period {
         self.came_in().saturating_sub(self.total_allocated())
     }
 
-    /// What is left after the cards too.
+    /// What is left after the cards and loans too.
     pub fn after_cards(&self) -> i64 {
         self.after_bills().saturating_sub(self.pay_down())
     }
@@ -497,6 +655,8 @@ struct Row {
     comes_in: bool,
     category: Option<i64>,
     item: Option<i64>,
+    /// The loan that it pays.
+    loan: Option<i64>,
     payee: String,
     minor: i64,
 }
@@ -519,6 +679,11 @@ pub struct Plan {
     categories: Vec<Category>,
     cards: Vec<(worth::Account, String)>,
     card_rows: Vec<CardRow>,
+    loans: Vec<(worth::Account, accounts::Listed)>,
+    /// What was borrowed from credit lines: the account, the day and how much.
+    borrowed: Vec<(i64, Date, i64)>,
+    /// The houses of those loans, with their names.
+    properties: Vec<(worth::Account, String)>,
     /// What people chose, by the day it starts on.
     savings: Vec<(Date, Option<i64>)>,
     card_plans: Vec<(Date, i64, CardPlan)>,
@@ -575,12 +740,18 @@ impl Plan {
             };
         }
         let (mut cards, mut held) = (Vec::new(), Vec::new());
-        let names = accounts::list(db).await?;
+        let (mut loans, mut properties) = (Vec::new(), Vec::new());
+        let mut names = accounts::list(db).await?;
+        names.retain(|a| a.currency == currency);
+        let homes: Vec<i64> = names.iter().filter_map(|a| a.property).collect();
         for card in worth::load(db).await? {
-            let name = names.iter().find(|a| a.id == card.id);
-            let counts = card.tracked && card.currency == currency;
-            if let Some(name) = name.filter(|_| counts && card.kind == Kind::CreditCard) {
-                cards.push((card, name.name.clone()));
+            let place = names.iter().position(|a| a.id == card.id);
+            if let Some(place) = place.filter(|_| card.kind == Kind::CreditCard) {
+                cards.push((card, names[place].name.clone()));
+            } else if let Some(place) = place.filter(|_| card.kind.is_loan()) {
+                loans.push((card, names.remove(place)));
+            } else if let Some(place) = place.filter(|_| homes.contains(&card.id)) {
+                properties.push((card, names[place].name.clone()));
             } else if all.iter().any(|a| a.id == card.id) {
                 held.push(card);
             }
@@ -588,6 +759,9 @@ impl Plan {
         Ok(Self {
             cards,
             card_rows: card_rows(db, currency).await?,
+            loans,
+            borrowed: borrowed(db, currency).await?,
+            properties,
             savings: chosen_savings(db, currency).await?,
             card_plans: card_plans(db).await?,
             goal_plans: goal_plans(db).await?,
@@ -625,6 +799,22 @@ impl Plan {
         };
         let before = place.checked_sub(1).and_then(days);
         (self.period(place), before, days(place + 1))
+    }
+
+    /// The first and last day of each period, the newest first.
+    pub fn periods(&self) -> Vec<Days> {
+        let all = self.starts.iter().enumerate().rev();
+        all.map(|(place, start)| (*start, self.end(place)))
+            .collect()
+    }
+
+    /// Whether income goes into this account, and is spent from it.
+    pub fn counts_in(&self, account: i64) -> bool {
+        self.counted.iter().any(|a| a.id == account)
+    }
+
+    pub fn is_by_pay(&self) -> bool {
+        self.by_pay
     }
 
     /// The last day of a period.
@@ -670,7 +860,10 @@ impl Plan {
         let income = income.filter(is_counted);
         let mut spent: Vec<(Option<Category>, i64)> = Vec::new();
         let is_item = |r: &Row| self.items.iter().any(|i| Some(i.id) == r.item);
-        for row in mine().filter(|r| !r.comes_in && !is_item(r) && !r.is_saving()) {
+        let is_loan = |id: Option<i64>| self.loans.iter().any(|(l, _)| Some(l.id) == id);
+        let is_purchase =
+            |r: &&Row| !r.comes_in && !is_item(r) && !r.is_saving() && !is_loan(r.loan);
+        for row in mine().filter(is_purchase) {
             let same = |c: &Option<Category>| c.as_ref().map(|c| c.id) == row.category;
             match spent.iter_mut().find(|(c, _)| same(c)) {
                 Some((_, sum)) => *sum = sum.saturating_sub(row.minor),
@@ -685,12 +878,22 @@ impl Plan {
         spent.sort_by_key(|(_, minor)| minor.saturating_neg());
         let by_day = |a: &Allocated, b: &Allocated| (a.day, &a.name).cmp(&(b.day, &b.name));
         let payments = self.payments(start, end, is_now).into_iter();
+        let (to_loans, payments): (Vec<_>, Vec<_>) = payments.partition(|(loan, _)| is_loan(*loan));
+        let payments = payments.into_iter().map(|(_, one)| one);
         // A transfer to savings at another bank looks like any other recurring payment.
         let (mut savings, mut allocated): (Vec<_>, Vec<_>) =
             payments.partition(|a| sounds_like_saving(&a.name));
         allocated.sort_by(by_day);
         let (mut to_goals, mut others) = (Vec::new(), Vec::new());
+        let mut drawn = Vec::new();
         for (to, one) in self.transfers(start, end, is_now) {
+            if let Some(loan) = to.filter(|_| is_loan(to)) {
+                // Nobody has to borrow as much again.
+                if one.is_paid() {
+                    drawn.push((loan, one.minor.saturating_neg()));
+                }
+                continue;
+            }
             let mut goals = self.goals.iter();
             match goals.find(|g| to.is_some() && g.account.as_ref().map(|a| a.0) == to) {
                 Some(goal) => to_goals.push((goal.id, one)),
@@ -698,7 +901,11 @@ impl Plan {
             }
         }
         savings.extend(others);
-        let once = mine().filter(|r| !is_item(r) && r.is_saving());
+        let paid_once: Vec<(i64, i64)> = mine()
+            .filter(|r| !r.comes_in && !is_item(r) && is_loan(r.loan))
+            .filter_map(|r| Some((r.loan?, r.minor.saturating_neg())))
+            .collect();
+        let once = mine().filter(|r| !is_item(r) && r.is_saving() && !is_loan(r.loan));
         savings.extend(once.filter(is_counted).map(|r| Allocated {
             item: None,
             name: categories::payee_stem(&r.payee),
@@ -732,6 +939,7 @@ impl Plan {
             savings,
             funds,
             cards: self.cards_in(start, end),
+            loans: self.loans_in((start, end), &to_loans, &paid_once, &drawn),
             chosen_saving: chosen.and_then(|(_, minor)| *minor),
             held: self.held().filter(|_| is_now),
             held_before: self.held_on(start.saturating_sub(1.day())),
@@ -747,21 +955,14 @@ impl Plan {
                 let rows = self.card_rows.iter().filter(|r| r.account == card.id);
                 rows.filter(|r| (start..=end).contains(&r.day))
             };
-            let mut plans = self.card_plans.iter().rev();
-            let plan = plans.find(|(day, id, _)| *id == card.id && *day <= start);
-            let plan = plan.map(|(.., plan)| *plan).unwrap_or_default();
+            let plan = self.plan_of(card.id, start);
             let due = plan.due_day.map(|day| next_due(day, start));
-            let trend = card.since().and_then(|since| {
-                let from = end.saturating_sub(TREND_MONTHS.months()).max(since);
-                let more = owed(end)?.saturating_sub(owed(from)?);
-                (from < end).then_some((from, more))
-            });
             Card {
                 id: card.id,
                 name: name.clone(),
                 before: owed(start.saturating_sub(1.day())),
                 owed: owed(end),
-                trend,
+                trend: trend(card, end),
                 bought: mine().fold(0, |sum, r| sum.saturating_add(r.bought)),
                 paid: mine().fold(0, |sum, r| sum.saturating_add(r.paid)),
                 plan,
@@ -772,19 +973,97 @@ impl Plan {
         all.collect()
     }
 
-    /// Recurring payments, whichever account or card pays them.
-    fn payments(&self, start: Date, end: Date, is_now: bool) -> Vec<Allocated> {
+    /// What people chose for a card or a loan, for the period that starts on a day.
+    fn plan_of(&self, account: i64, start: Date) -> CardPlan {
+        let mut plans = self.card_plans.iter().rev();
+        let plan = plans.find(|(day, id, _)| *id == account && *day <= start);
+        plan.map(|(.., plan)| *plan).unwrap_or_default()
+    }
+
+    fn loans_in(
+        &self,
+        (start, last): Days,
+        payments: &[(Option<i64>, Allocated)],
+        paid_once: &[(i64, i64)],
+        drawn: &[(i64, i64)],
+    ) -> Vec<Loan> {
+        let end = last.min(self.today);
+        let sum = |all: &[(i64, i64)], id: i64| {
+            let mine = all.iter().filter(|(loan, _)| *loan == id);
+            mine.fold(0_i64, |sum, (_, minor)| sum.saturating_add(*minor))
+        };
+        let owed = |loan: &worth::Account, day| loan.on(day).map(i64::saturating_neg);
+        let all = self.loans.iter().map(|(loan, listed)| {
+            let plan = self.plan_of(loan.id, start);
+            let due = plan.due_day.map(|day| next_due(day, start));
+            let mine = |i: &&Item| i.loan.as_ref().is_some_and(|(id, _)| *id == loan.id);
+            let mut items = self.items.iter().filter(|i| i.is_active()).filter(mine);
+            let regular = items.next().map(|item| Regular {
+                item: item.id,
+                name: item.name.clone(),
+                cents: item.cents(),
+                about: item.varies(),
+                a_month: items.fold(item.a_month().minor, |sum, i| {
+                    sum.saturating_add(i.a_month().minor)
+                }),
+                next: item.next(self.today),
+            });
+            let to_it = payments.iter().filter(|(id, _)| *id == Some(loan.id));
+            let mut payments: Vec<Allocated> = to_it.map(|(_, a)| a.clone()).collect();
+            payments.sort_by_key(|a| a.day);
+            let borrowed = self.borrowed.iter();
+            let borrowed = borrowed
+                .filter(|(id, day, _)| *id == loan.id && (start..=end).contains(day))
+                .fold(0_i64, |sum, (.., minor)| sum.saturating_add(*minor));
+            let mut homes = self.properties.iter();
+            let home = homes.find(|(p, _)| Some(p.id) == listed.property);
+            Loan {
+                id: loan.id,
+                name: listed.name.clone(),
+                kind: loan.kind,
+                before: owed(loan, start.saturating_sub(1.day())),
+                owed: owed(loan, end),
+                trend: trend(loan, end),
+                plan,
+                regular,
+                payments,
+                paid_once: sum(paid_once, loan.id),
+                borrowed,
+                drawn: sum(drawn, loan.id),
+                due,
+                is_due_now: due.is_some_and(|day| day <= last),
+                property: home.map(|(house, name)| {
+                    let all = self.loans.iter();
+                    let same = all.filter(|(_, l)| l.property == listed.property);
+                    Property {
+                        id: house.id,
+                        name: name.clone(),
+                        value: house.on(end),
+                        owed: same.map(|(l, _)| owed(l, end)).sum(),
+                    }
+                }),
+            }
+        });
+        all.collect()
+    }
+
+    /// Recurring payments, whichever account or card pays them, with the loan that each pays.
+    fn payments(&self, start: Date, end: Date, is_now: bool) -> Vec<(Option<i64>, Allocated)> {
         let mut found = Vec::new();
         for item in &self.items {
-            let make = |day, minor, when| Allocated {
-                item: Some(item.id),
-                name: item.name.clone(),
-                look: item.look().to_owned(),
-                day,
-                when,
-                minor,
-                about: when != When::Paid && item.varies(),
-                is_once: false,
+            let loan = item.loan.as_ref().map(|(id, _)| *id);
+            let make = |day, minor, when| {
+                let one = Allocated {
+                    item: Some(item.id),
+                    name: item.name.clone(),
+                    look: item.look().to_owned(),
+                    day,
+                    when,
+                    minor,
+                    about: when != When::Paid && item.varies(),
+                    is_once: false,
+                };
+                (loan, one)
             };
             let paid = item.charges_in(start, end);
             found.extend(paid.map(|c| make(c.day, c.cents, When::Paid)));
@@ -892,6 +1171,14 @@ impl Plan {
     }
 }
 
+/// How much more an account owes than some months before.
+fn trend(account: &worth::Account, end: Date) -> Option<(Date, i64)> {
+    let from = end.saturating_sub(TREND_MONTHS.months());
+    let from = from.max(account.since()?);
+    let more = account.on(from)?.saturating_sub(account.on(end)?);
+    (from < end).then_some((from, more))
+}
+
 impl Row {
     /// Whether it goes to or comes from savings that Straightline can't see. A person who
     /// gave incoming money a category knows better.
@@ -901,7 +1188,7 @@ impl Row {
 }
 
 /// "Transfer to savings", but not "Save Mart".
-fn sounds_like_saving(payee: &str) -> bool {
+pub fn sounds_like_saving(payee: &str) -> bool {
     let text = payee.to_lowercase();
     let mut words = text.split(|c: char| !c.is_alphanumeric());
     let moves = ["transfer", "xfer", "trnsfr"]
@@ -1061,26 +1348,55 @@ async fn card_rows(db: &SqlitePool, currency: Currency) -> Result<Vec<CardRow>> 
     found.into_iter().map(read).collect()
 }
 
+/// What was borrowed from credit lines, without what the bank adds.
+async fn borrowed(db: &SqlitePool, currency: Currency) -> Result<Vec<(i64, Date, i64)>> {
+    let found: Vec<(i64, String, i64)> = sqlx::query_as(
+        "SELECT t.account_id, t.day, -t.amount FROM transactions t
+         JOIN accounts a ON a.id = t.account_id
+         WHERE a.tracked = 1 AND a.is_credit_line = 1 AND t.gone_at IS NULL AND t.amount < 0
+             AND t.currency = ? AND lower(t.description) NOT LIKE '%interest%'
+             AND lower(t.description) NOT LIKE '%finance charge%'
+             AND lower(t.description) NOT LIKE '% fee%'",
+    )
+    .bind(currency.code())
+    .fetch_all(db)
+    .await?;
+    let read = |(loan, day, minor): (i64, String, i64)| Ok((loan, day.parse()?, minor));
+    found.into_iter().map(read).collect()
+}
+
 async fn rows(db: &SqlitePool, currency: Currency) -> Result<Vec<Row>> {
     let mut query = QueryBuilder::<Sqlite>::new("SELECT t.day, t.account_id, ");
     query.push(FLOW).push(
-        " AS flow, t.category_id, t.recurring_id, t.description, t.amount
+        " AS flow, t.category_id, t.recurring_id, COALESCE(t.loan_id, r.loan_id),
+             t.description, t.amount
          FROM transactions t JOIN accounts a ON a.id = t.account_id
          LEFT JOIN categories c ON c.id = t.category_id
+         LEFT JOIN recurring r ON r.id = t.recurring_id
          WHERE a.tracked = 1 AND t.gone_at IS NULL AND flow IS NOT NULL AND t.currency = ",
     );
     query
         .push_bind(currency.code().to_owned())
         .push(" ORDER BY t.day, t.id");
-    type Found = (String, i64, String, Option<i64>, Option<i64>, String, i64);
+    type Found = (
+        String,
+        i64,
+        String,
+        Option<i64>,
+        Option<i64>,
+        Option<i64>,
+        String,
+        i64,
+    );
     let found: Vec<Found> = query.build_query_as().fetch_all(db).await?;
-    let read = |(day, account, flow, category, item, payee, minor): Found| {
+    let read = |(day, account, flow, category, item, loan, payee, minor): Found| {
         Ok(Row {
             day: day.parse()?,
             account,
             comes_in: flow == "in",
             category,
             item,
+            loan,
             payee,
             minor,
         })

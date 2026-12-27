@@ -41,11 +41,13 @@ Straightline marks two transactions as a transfer when all of these are true:
 
 If Straightline makes a mistake, open the transaction and select the correct category. To mark a transfer manually, select **Transfer**.
 
-The payment of a loan or a mortgage is not a transfer. It counts as spending.
+The payment of a loan or a mortgage is not a transfer. In the plan, it counts with [the loan](plan.md#loans). To connect one payment to a loan, open the transaction, and select the loan at **Payment for a loan**.
+
+Money that you move from a HELOC to a different account is a transfer.
 
 ## Income and refunds
 
-Money that comes in without a category counts as income. If you give a refund a spending category, the refund makes the spending in that category smaller.
+Money that comes in without a category counts as income. If you give a refund a spending category, the refund makes the spending in that category smaller. The [Income](income.md) page shows what counts as income.
 
 ## Related
 

@@ -15,6 +15,7 @@ use super::{
 use crate::{
     accounts::{self, Listed},
     categories::{self, Category},
+    loans,
     transactions::{self, Decision, Filter, PER_PAGE, Totals, Transaction},
     ui,
 };
@@ -145,10 +146,12 @@ fn address(filter: &Filter, page: usize) -> String {
 
 /// Where to go after a change. Only pages of this app, whatever the form says.
 pub fn safe_back(back: &str) -> &str {
-    let ours = [PAGE, "/categories", "/recurring"].iter().any(|page| {
-        back.strip_prefix(page)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['?', '/']))
-    });
+    let ours = [PAGE, "/categories", "/recurring", "/income"]
+        .iter()
+        .any(|page| {
+            back.strip_prefix(page)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(['?', '/']))
+        });
     if ours && back.bytes().all(|b| b.is_ascii_graphic()) {
         back
     } else {
@@ -162,9 +165,18 @@ struct DetailPage {
     shell: Shell,
     t: Transaction,
     categories: Vec<Category>,
+    /// The loans that this could be a payment for.
+    loans: Vec<Listed>,
     stem: String,
     back: String,
     problem: Option<&'static str>,
+}
+
+async fn loans_for(app: &App, t: &Transaction) -> anyhow::Result<Vec<Listed>> {
+    let mut all = accounts::list(&app.db).await?;
+    let can_pay = t.counts && t.amount.minor < 0 && !t.loan_is_regular;
+    all.retain(|a| can_pay && a.kind.is_loan() && a.currency == t.amount.currency);
+    Ok(all)
 }
 
 #[derive(Deserialize, Default)]
@@ -186,6 +198,7 @@ pub async fn detail(
     render(DetailPage {
         shell: Shell::load(&app, &headers, csrf).await?,
         stem: categories::payee_stem(&t.description),
+        loans: loans_for(&app, &t).await?,
         t,
         categories: categories::all(&app.db).await?,
         back: safe_back(&back).to_owned(),
@@ -201,6 +214,8 @@ pub struct Choice {
     always: Option<String>,
     text: String,
     back: String,
+    /// The loan that it pays. Only the page of one transaction asks for it.
+    loan: Option<String>,
 }
 
 #[derive(Template)]
@@ -237,6 +252,7 @@ pub async fn choose(
         return super::render_with_problems(DetailPage {
             shell: Shell::load(&app, &headers, csrf).await?,
             stem: text.to_owned(),
+            loans: loans_for(&app, &before).await?,
             t: before,
             categories: categories::all(&app.db).await?,
             back,
@@ -245,6 +261,12 @@ pub async fn choose(
     }
     if !transactions::decide(&app.db, id, decision).await? {
         return Ok(pages::stale_form());
+    }
+    if let Some(loan) = &form.loan {
+        let loan = loan.parse::<i64>().ok();
+        if loan != before.loan && !loans::choose_loan(&app.db, id, loan).await? {
+            return Ok(pages::stale_form());
+        }
     }
     if form.always.is_some()
         && let Decision::Category(category) = decision

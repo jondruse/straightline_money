@@ -20,7 +20,7 @@ use crate::{
     categories::{self, Category},
     cycles::Every,
     money::Currency,
-    recurring::{self, Cost, Details, Flag, Item, Kind, Overlap, SERVICES, State as Status},
+    recurring::{self, Cost, Details, Flag, Item, Kind, SERVICES, State as Status},
 };
 
 const PAGE: &str = "/recurring";
@@ -54,7 +54,6 @@ struct Page<'a> {
     unsure: Vec<&'a Item>,
     cancelled: Vec<&'a Item>,
     news: Vec<(&'a Item, Flag)>,
-    overlaps: Vec<Overlap<'a>>,
     cost: Option<Cost>,
     weeks: Vec<Day>,
     /// How many days of history there are, if that's too short to find yearly ones.
@@ -100,7 +99,6 @@ pub async fn page(
         unsure: of(Status::Unsure).collect(),
         cancelled: of(Status::Cancelled).collect(),
         news: news.collect(),
-        overlaps: recurring::overlaps(&items),
         cost: recurring::cost(&items),
         weeks: weeks.collect(),
         has_accounts: history.is_some(),
@@ -162,18 +160,6 @@ pub async fn cancel(State(app): AppState, Path(id): Path<i64>) -> Result {
     Ok(Redirect::to(&format!("{PAGE}/{id}")).into_response())
 }
 
-#[derive(Deserialize)]
-pub struct Merge {
-    into: i64,
-}
-
-pub async fn merge(State(app): AppState, Path(id): Path<i64>, Form(form): Form<Merge>) -> Result {
-    if !recurring::merge(&app.db, id, form.into).await? {
-        return Ok(pages::stale_form());
-    }
-    Ok(Redirect::to(&format!("{PAGE}/{}", form.into)).into_response())
-}
-
 pub async fn delete(State(app): AppState, Path(id): Path<i64>) -> Result {
     recurring::delete(&app.db, id).await?;
     Ok(Redirect::to(PAGE).into_response())
@@ -228,8 +214,6 @@ struct Detail {
     shell: Shell,
     today: Date,
     item: Option<Item>,
-    /// Others that this one could be the same as.
-    others: Vec<(i64, String)>,
     fields: Fields,
     problems: Problems,
     accounts: Vec<Listed>,
@@ -252,16 +236,6 @@ async fn show(
             None => return Ok(pages::not_found().await),
         },
     };
-    let others = items
-        .iter()
-        .filter(|o| item.as_ref().is_some_and(|i| i.currency == o.currency))
-        .map(|o| {
-            (
-                o.id,
-                format!("{}, {} {}", o.name, o.price(), o.every.unit()),
-            )
-        })
-        .collect();
     let has_problems = typed.is_some();
     let (fields, problems) = typed.unwrap_or_else(|| {
         let fields = item.as_ref().map(current).unwrap_or_else(|| Fields {
@@ -274,7 +248,6 @@ async fn show(
         shell: Shell::load(app, headers, csrf).await?,
         today: today(),
         item,
-        others,
         fields,
         problems,
         accounts: accounts::list(&app.db).await?,

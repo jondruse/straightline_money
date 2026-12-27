@@ -259,7 +259,7 @@ async fn the_demo_household_matches_the_designs() {
     let added = demo::fill(&db, TODAY).await.unwrap();
     let all = worth::load(&db).await.unwrap();
     let total = worth::total(&all, Currency::USD, TODAY);
-    assert_eq!(total.to_string(), "$184,320.00");
+    assert_eq!(total.to_string(), "$172,480.00");
     let saved = count(&db, "SELECT COUNT(*) FROM transactions").await;
     assert_eq!(added as i64, saved);
     assert!(saved > 150, "{saved}");

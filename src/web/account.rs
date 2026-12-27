@@ -3,7 +3,7 @@
 use askama::Template;
 use axum::{
     Extension, Form,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::HeaderMap,
     response::{IntoResponse, Redirect},
 };
@@ -16,9 +16,9 @@ use super::{
     render, render_with_problems, typed_amount,
 };
 use crate::{
-    accounts::{self, Kind, Listed, NewAccount},
+    accounts::{self, Contents, Kind, Listed, NewAccount},
     money::{Currency, Money},
-    worth,
+    recurring, worth,
 };
 
 const PAGE: &str = "/accounts";
@@ -135,12 +135,24 @@ fn typed_name(text: &str) -> Option<&str> {
 const NO_NAME: &str = "Enter a name of up to 60 characters.";
 const NO_BALANCE: &str = "Enter an amount, such as 1250.40.";
 
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub struct Start {
+    kind: String,
+}
+
 pub async fn new_page(
     State(app): AppState,
     Extension(Csrf(csrf)): Token,
     headers: HeaderMap,
+    Query(start): Query<Start>,
 ) -> Result {
-    show(&app, &headers, csrf, None, None, Problems::default()).await
+    let fields = Fields {
+        kind: start.kind,
+        ..Default::default()
+    };
+    let problems = Problems::default();
+    show(&app, &headers, csrf, None, Some(fields), problems).await
 }
 
 pub async fn add(
@@ -166,8 +178,15 @@ pub async fn add(
         let mut tx = app.db.begin_with("BEGIN IMMEDIATE").await?;
         let id = accounts::add(&mut tx, &new).await?;
         accounts::set_balance(&mut tx, id, today(), balance).await?;
+        recurring::refresh(&mut tx).await?;
         tx.commit().await?;
-        return Ok(Redirect::to(PAGE).into_response());
+        // The plan has more to ask about a loan, such as which payment is for it.
+        let to = if kind.is_loan() {
+            format!("/plan?edit={id}#card-{id}-part")
+        } else {
+            PAGE.into()
+        };
+        return Ok(Redirect::to(&to).into_response());
     }
     let problems = Problems {
         name: name.is_none().then_some(NO_NAME),
@@ -239,10 +258,52 @@ pub async fn rename(
     show(&app, &headers, csrf, Some(id), Some(fields), problems).await
 }
 
-pub async fn delete(State(app): AppState, Path(id): Path<i64>) -> Result {
-    if !accounts::delete(&app.db, id).await? {
+#[derive(Template)]
+#[template(path = "account_delete.html")]
+struct DeletePage {
+    shell: Shell,
+    a: Listed,
+    c: Contents,
+}
+
+/// Says what goes away, before anything does.
+pub async fn delete_page(
+    State(app): AppState,
+    Extension(Csrf(csrf)): Token,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result {
+    let Some(account) = find(&app, id).await? else {
+        return Ok(pages::not_found().await);
+    };
+    render(DeletePage {
+        shell: Shell::load(&app, &headers, csrf).await?,
+        a: account,
+        c: accounts::contents(&app.db, id).await?,
+    })
+}
+
+#[derive(Deserialize)]
+pub struct Sure {
+    /// Only the page that says what goes away sends this.
+    sure: Option<String>,
+}
+
+pub async fn delete(State(app): AppState, Path(id): Path<i64>, Form(form): Form<Sure>) -> Result {
+    if form.sure.is_none() || !accounts::delete(&app.db, id).await? {
         return Ok(pages::stale_form());
     }
+    Ok(Redirect::to(PAGE).into_response())
+}
+
+#[derive(Deserialize)]
+pub struct Again {
+    id: String,
+}
+
+/// Lets the next sync bring a deleted account back.
+pub async fn allow_again(State(app): AppState, Form(form): Form<Again>) -> Result {
+    accounts::allow_again(&app.db, &form.id).await?;
     Ok(Redirect::to(PAGE).into_response())
 }
 

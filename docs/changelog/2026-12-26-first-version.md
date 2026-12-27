@@ -13,7 +13,7 @@ The first version of Straightline has these functions:
 - Detection of bills and subscriptions
 - A budget and [savings goals](../features/savings-goals.md)
 - A [calendar and a forecast](../features/calendar-and-forecast.md)
-- [Net worth](../features/accounts-and-net-worth.md) and [spending](../features/spending.md) reports
+- [Net worth](../features/accounts-and-net-worth.md) and spending reports
 - [Alerts](../features/alerts.md) by email, ntfy or webhook
 
 ## Why
