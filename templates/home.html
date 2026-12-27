@@ -46,8 +46,8 @@
   <div class="card-head side-by-side"><h2 id="recurring">Recurring</h2><a href="/recurring">Manage</a></div>
   <div class="cost"><p><b>{{ crate::ui::whole(cost.a_month) }}</b> a month</p><span class="help">{{ cost.count }} active, {{ crate::ui::whole(cost.a_year) }} a year</span></div>
   {% if let Some(up) = went_up %}
-  <div class="went-up"><div>{{ crate::ui::icon("up", 18, 2.2) }}<span><b>{{ up.name }} went up</b>{{ up.from }} to {{ up.to }}, on {{ up.day.strftime("%B %-d") }}</span></div>
-    <div class="actions"><form method="post" action="/recurring/seen"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><input type="hidden" name="id" value="{{ up.id }}"><input type="hidden" name="flag" value="went_up"><input type="hidden" name="day" value="{{ up.day }}"><input type="hidden" name="back" value="home"><button class="btn">Keep it</button></form><a class="btn" href="/recurring/{{ up.id }}#cancel">How to cancel</a></div></div>
+  <div class="went-up"><div>{{ crate::ui::icon("up", 18, 2.2) }}<span><b><a class="plain" href="/recurring/{{ up.id }}">{{ up.name }} went up</a></b>{{ up.from }} to {{ up.to }}, on {{ up.day.strftime("%B %-d") }}</span></div>
+    <div class="actions"><form method="post" action="/recurring/seen"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><input type="hidden" name="id" value="{{ up.id }}"><input type="hidden" name="flag" value="went_up"><input type="hidden" name="day" value="{{ up.day }}"><input type="hidden" name="back" value="home"><button class="btn">Keep it</button></form></div></div>
   {% endif %}
 </section>
 {% endif %}

@@ -24,23 +24,23 @@
         <span class="look look-{{ i.look() }}">{{ crate::ui::icon(i.look(), 18, 2.0) }}</span>
         {% match flag %}
         {% when Flag::WentUp { from, to, day } %}
-        <span class="row-words"><span>{{ i.name }} went up</span><small>{{ i.money(*from) }} to {{ i.money(*to) }}, on {{ day.strftime("%B %-d") }}</small></span>
-        <div class="actions">{% call seen(i.id, flag.name(), day, "Keep it") %}{% endcall %}<a class="btn" href="/recurring/{{ i.id }}#cancel">How to cancel</a></div>
+        <a class="row-words" href="/recurring/{{ i.id }}"><span>{{ i.name }} went up</span><small>{{ i.money(*from) }} to {{ i.money(*to) }}, on {{ day.strftime("%B %-d") }}</small></a>
+        <div class="actions">{% call seen(i.id, flag.name(), day, "Keep it") %}{% endcall %}</div>
         {% when Flag::New { day } %}
-        <span class="row-words"><span>{{ i.name }} is new</span><small>{{ i.price() }} {{ i.every.unit() }}, since {{ day.strftime("%B %-d") }}</small></span>
-        <div class="actions">{% call seen(i.id, flag.name(), day, "Keep it") %}{% endcall %}<a class="btn" href="/recurring/{{ i.id }}#cancel">How to cancel</a></div>
+        <a class="row-words" href="/recurring/{{ i.id }}"><span>{{ i.name }} is new</span><small>{{ i.price() }} {{ i.every.unit() }}, since {{ day.strftime("%B %-d") }}</small></a>
+        <div class="actions">{% call seen(i.id, flag.name(), day, "Keep it") %}{% endcall %}</div>
         {% when Flag::Missed { day } %}
-        <span class="row-words"><span>{{ i.name }} didn’t charge you</span><small>It was due on {{ day.strftime("%B %-d") }}. It may have ended, or the payment failed.</small></span>
+        <a class="row-words" href="/recurring/{{ i.id }}"><span>{{ i.name }} didn’t charge you</span><small>It was due on {{ day.strftime("%B %-d") }}. It may have ended, or the payment failed.</small></a>
         <div class="actions">{% call seen(i.id, flag.name(), day, "Still have it") %}{% endcall %}<form method="post" action="/recurring/{{ i.id }}/cancel"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn">It ended</button></form></div>
         {% when Flag::StillCharged { day, cents } %}
-        <span class="row-words"><span>{{ i.name }} charged you after you cancelled</span><small>{{ i.money(*cents) }} on {{ day.strftime("%B %-d") }}</small></span>
-        <div class="actions">{% call seen(i.id, flag.name(), day, "That’s fine") %}{% endcall %}<a class="btn" href="/recurring/{{ i.id }}#cancel">What to do</a></div>
+        <a class="row-words" href="/recurring/{{ i.id }}"><span>{{ i.name }} charged you after you cancelled</span><small>{{ i.money(*cents) }} on {{ day.strftime("%B %-d") }}</small></a>
+        <div class="actions">{% call seen(i.id, flag.name(), day, "That’s fine") %}{% endcall %}</div>
         {% when Flag::TrialEnds { day } %}
-        <span class="row-words"><span>Your free trial of {{ i.name }} ends {% if crate::ui::same(day, today) %}today{% else %}on {{ day.strftime("%B %-d") }}{% endif %}</span><small>Then it’s {{ i.price() }} {{ i.every.unit() }}.</small></span>
-        <div class="actions">{% call seen(i.id, flag.name(), day, "Keep it") %}{% endcall %}<a class="btn" href="/recurring/{{ i.id }}#cancel">How to cancel</a></div>
+        <a class="row-words" href="/recurring/{{ i.id }}"><span>Your free trial of {{ i.name }} ends {% if crate::ui::same(day, today) %}today{% else %}on {{ day.strftime("%B %-d") }}{% endif %}</span><small>Then it’s {{ i.price() }} {{ i.every.unit() }}.</small></a>
+        <div class="actions">{% call seen(i.id, flag.name(), day, "Keep it") %}{% endcall %}</div>
         {% when Flag::Renews { day } %}
-        <span class="row-words"><span>{{ i.name }} renews {% if crate::ui::same(day, today) %}today{% else %}on {{ day.strftime("%B %-d") }}{% endif %}</span><small>{{ i.price() }} for another year</small></span>
-        <div class="actions">{% call seen(i.id, flag.name(), day, "Keep it") %}{% endcall %}<a class="btn" href="/recurring/{{ i.id }}#cancel">How to cancel</a></div>
+        <a class="row-words" href="/recurring/{{ i.id }}"><span>{{ i.name }} renews {% if crate::ui::same(day, today) %}today{% else %}on {{ day.strftime("%B %-d") }}{% endif %}</span><small>{{ i.price() }} for another year</small></a>
+        <div class="actions">{% call seen(i.id, flag.name(), day, "Keep it") %}{% endcall %}</div>
         {% endmatch %}
       </div>
       {% endfor %}

@@ -65,22 +65,13 @@
       {% if !i.varies() %}</details>{% endif %}
     </section>
     {% endif %}
-    <section class="card padded" id="cancel" aria-labelledby="how">
-      {% if i.is_active() %}
-      <h2 id="how">How to cancel</h2>
-      {% if let Some(link) = i.cancel_url %}<p>Cancel it on their page, then mark it here.</p><div><a class="btn" href="{{ link }}" target="_blank" rel="noopener noreferrer">Open their page{{ crate::ui::icon("external", 16, 1.9) }}</a></div>
-      {% else %}<p>Straightline can’t cancel it for you. Sign in to your account with {{ i.name }} and look for billing or membership. Once you find the page, save its address under “Where to cancel it”.</p>{% endif %}
-      <p class="help">After you mark it, Straightline tells you if it charges you again.</p>
-      <form method="post" action="/recurring/{{ i.id }}/cancel"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn">I cancelled it</button></form>
-      {% else if i.cancelled_on.is_some() %}
-      <h2 id="how">If it still charges you</h2>
-      <p>Check that you have a confirmation, then ask {{ i.name }} for a refund. If that doesn’t work, your bank or card company can dispute the charge.</p>
-      {% if let Some(link) = i.cancel_url %}<div><a class="btn" href="{{ link }}" target="_blank" rel="noopener noreferrer">Open their page{{ crate::ui::icon("external", 16, 1.9) }}</a></div>{% endif %}
-      <form method="post" action="/recurring/{{ i.id }}/track"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn" name="tracked" value="yes">I still have it</button></form>
-      {% else %}
-      <h2 id="how">Not tracked</h2><p>It counts toward nothing.</p>
-      <form method="post" action="/recurring/{{ i.id }}/track"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn" name="tracked" value="yes">Track it</button></form>
-      {% endif %}
+    <section class="card padded" aria-labelledby="status">
+      <h2 id="status">{% if i.is_active() %}Active{% else if i.cancelled_on.is_some() %}Cancelled{% else %}Not tracked{% endif %}</h2>
+      <div class="actions">
+        {% if let Some(link) = i.cancel_url %}<a class="btn" href="{{ link }}" target="_blank" rel="noopener noreferrer">Open their page{{ crate::ui::icon("external", 16, 1.9) }}</a>{% endif %}
+        {% if i.is_active() %}<form method="post" action="/recurring/{{ i.id }}/cancel"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn">I cancelled it</button></form>
+        {% else %}<form method="post" action="/recurring/{{ i.id }}/track"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn" name="tracked" value="yes">{% if i.cancelled_on.is_some() %}I still have it{% else %}Track it{% endif %}</button></form>{% endif %}
+      </div>
     </section>
     {% if !others.is_empty() %}
     <section class="card padded"><h2>Same as another one?</h2>

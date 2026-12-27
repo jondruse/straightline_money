@@ -28,7 +28,7 @@ Amounts that change are estimates from the last few.
 
 Straightline finds charges that repeat every week, two weeks, month, three months or year, including ones with a different amount each time. Recurring asks you to check the list, then tells you about new ones, higher prices, missed charges, yearly renewals, services that overlap, and charges after you cancel. You can add rent, bills and free trials by hand.
 
-Yearly charges need more than a year of history. Banks often send only 90 days through SimpleFIN, so import an older file for those. Straightline helps you cancel, but it can't cancel anything for you.
+Yearly charges need more than a year of history. Banks often send only 90 days through SimpleFIN, so import an older file for those. Straightline can't cancel anything for you, but once you mark something as cancelled, it tells you if it charges you again.
 
 ## Net worth and spending
 
