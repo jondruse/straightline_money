@@ -1,12 +1,14 @@
 pub mod accounts;
 pub mod auth;
 pub mod banner;
+pub mod budget;
 pub mod categories;
 pub mod config;
 pub mod cycles;
 pub mod db;
 pub mod demo;
 pub mod files;
+pub mod goals;
 pub mod household;
 pub mod import;
 pub mod key;

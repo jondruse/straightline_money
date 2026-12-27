@@ -1,10 +1,10 @@
 {% extends "app.html" %}
+{% import "_field.html" as f %}
 {% import "_problem.html" as p %}
 {% block title %}{% if let Some(i) = item %}{{ i.name }}{% else %}Add a subscription{% endif %}{% endblock %}
 {% block at_subscriptions %} class="on"{% endblock %}
 {% block tab_subscriptions %} aria-current="page"{% endblock %}
 {% macro option(value, label, chosen) %}<option value="{{ value }}"{% if crate::ui::same(value, chosen) %} selected{% endif %}>{{ label }}</option>{% endmacro %}
-{% macro text(id, label, value, kind, problem) %}<div class="field"><label for="{{ id }}">{{ label }}</label><input class="in" id="{{ id }}" name="{{ id }}" type="{{ kind }}" value="{{ value }}" autocomplete="off"{% if problem.is_some() %} aria-invalid="true" aria-describedby="{{ id }}-problem"{% endif %}>{% if let Some(words) = problem %}<span class="problem" id="{{ id }}-problem">{{ crate::ui::icon("alert", 14, 2.2) }}{{ words }}</span>{% endif %}</div>{% endmacro %}
 {% block main %}
 {% if item.is_none() %}<header class="lead"><h1>Add a subscription or bill</h1><p>For free trials, or anything that hasn’t charged you yet.</p></header>{% endif %}
 <div class="two">
@@ -25,11 +25,11 @@
     <form class="card padded" method="post" action="/subscriptions{% if let Some(i) = item %}/{{ i.id }}{% endif %}">
       <input type="hidden" name="csrf" value="{{ shell.csrf }}">
       {% if item.is_some() %}<h2>Details</h2>{% endif %}
-      {% call text("name", "Name", fields.name, "text", problems.name) %}{% endcall %}
+      {% call f::text("name", "Name", fields.name, "text", problems.name) %}{% endcall %}
       {% if !has_charges() %}
-      <div class="pair">{% call text("amount", "What it costs", fields.amount, "text", problems.amount) %}{% endcall %}
+      <div class="pair">{% call f::text("amount", "What it costs", fields.amount, "text", problems.amount) %}{% endcall %}
         <div class="field"><label for="every">How often</label><select class="in" id="every" name="every">{% for e in Every::ALL %}{% call option(e.name(), e.label(), fields.every) %}{% endcall %}{% endfor %}</select></div></div>
-      <div class="pair">{% call text("next", "Next charge", fields.next, "date", problems.next) %}{% endcall %}
+      <div class="pair">{% call f::text("next", "Next charge", fields.next, "date", problems.next) %}{% endcall %}
         <div class="field"><label for="account">Paid from</label><select class="in" id="account" name="account"><option value="">Not sure</option>{% for a in accounts %}{% call option(a.id, a.name, fields.account) %}{% endcall %}{% endfor %}</select></div></div>
       {% else %}
       <div class="field"><label for="every">How often</label><select class="in" id="every" name="every">{% for e in Every::ALL %}{% call option(e.name(), e.label(), fields.every) %}{% endcall %}{% endfor %}</select></div>
@@ -44,8 +44,8 @@
         <div class="field"><label for="category">Category</label><select class="in" id="category" name="category"><option value="">No category</option>{% for c in categories %}{% if !c.is_income() %}{% call option(c.id, c.name, fields.category) %}{% endcall %}{% endif %}{% endfor %}</select></div>
       </div>
       <div class="pair">
-        {% call text("trial", "Free trial ends", fields.trial, "date", problems.trial) %}{% endcall %}
-        {% call text("url", "Where to cancel it", fields.url, "url", problems.url) %}{% endcall %}
+        {% call f::text("trial", "Free trial ends", fields.trial, "date", problems.trial) %}{% endcall %}
+        {% call f::text("url", "Where to cancel it", fields.url, "url", problems.url) %}{% endcall %}
       </div>
       <div class="field"><label for="notes">Notes</label><textarea class="in" id="notes" name="notes" rows="3" maxlength="2000">{{ fields.notes }}</textarea></div>
       {% if let Some(words) = problems.notes %}{% call p::problem("notes-problem", words) %}{% endcall %}{% endif %}

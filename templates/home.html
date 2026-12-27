@@ -21,6 +21,16 @@
   </div>
   {% endfor %}
 </section>
+{% if let Some(b) = budget %}{% let flex = b.sums(Part::Flexible) %}
+<section class="card list" aria-labelledby="budget">
+  <div class="card-head side-by-side"><h2 id="budget">{{ b.month.strftime("%B") }} budget</h2><a href="/budget">See all</a></div>
+  <div class="cost"><p><b>{{ crate::ui::whole(b.money(flex.remaining().saturating_abs())) }}</b> {% if flex.remaining() < 0 %}over{% else %}left to spend{% endif %}</p><span class="help">{{ crate::ui::whole(b.money(flex.spent)) }} of {{ crate::ui::whole(b.money(flex.planned)) }} spent</span></div>
+  <div class="bar"><progress{% if flex.remaining() < 0 %} class="over"{% endif %} max="{{ flex.planned.max(1) }}" value="{{ flex.spent.clamp(0, flex.planned.max(1)) }}" aria-label="Flexible spending">{{ b.money(flex.spent) }}</progress></div>
+</section>
+{% endif %}
+{% if let Some(month) = to_plan %}
+<section class="card list"><a class="row tall" href="/budget/plan?month={{ month.strftime("%Y-%m") }}"><span class="tile">{{ crate::ui::icon("budget", 20, 1.9) }}</span><span class="row-words"><span>Set a {{ month.strftime("%B") }} budget</span><small>One number for flexible spending</small></span>{{ crate::ui::icon("next", 18, 1.9) }}</a></section>
+{% endif %}
 {% if let Some(cost) = subscriptions %}
 <section class="card list" aria-labelledby="subscriptions">
   <div class="card-head side-by-side"><h2 id="subscriptions">Subscriptions</h2><a href="/subscriptions">Manage</a></div>

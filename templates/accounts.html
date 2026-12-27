@@ -1,7 +1,7 @@
 {% extends "app.html" %}
 {% block title %}Accounts{% endblock %}
 {% block at_accounts %} class="on" aria-current="page"{% endblock %}
-{% block tab_accounts %} aria-current="page"{% endblock %}
+{% block tab_more %} aria-current="page"{% endblock %}
 {% macro check(id, label) %}<form method="post" action="/connections/{{ id }}/sync" data-busy="Checking…"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn">{{ crate::ui::icon("refresh", 16, 1.9) }}{{ label }}</button></form>{% endmacro %}
 {% macro open() %}<a class="btn" href="{{ simplefin }}" target="_blank" rel="noopener noreferrer">Open SimpleFIN{{ crate::ui::icon("external", 16, 1.9) }}</a>{% endmacro %}
 {% block main %}

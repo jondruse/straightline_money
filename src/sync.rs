@@ -637,6 +637,15 @@ pub async fn merge(db: &SqlitePool, synced: i64, into: i64) -> Result<bool> {
         .bind(synced)
         .execute(&mut *tx)
         .await?;
+    // Only one goal can have the account, so a second one is left without.
+    sqlx::query(
+        "UPDATE goals SET account_id = ?1 WHERE account_id = ?2
+             AND NOT EXISTS (SELECT 1 FROM goals WHERE account_id = ?1)",
+    )
+    .bind(into)
+    .bind(synced)
+    .execute(&mut *tx)
+    .await?;
     sqlx::query("UPDATE recurring_payees SET account_id = ? WHERE account_id = ?")
         .bind(into)
         .bind(synced)

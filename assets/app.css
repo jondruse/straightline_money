@@ -465,6 +465,37 @@ textarea.in[aria-invalid] { border-width: 2px; background: #fffafa; }
 .facts dd { margin: 0; font-weight: 600; }
 .card.padded h2 { font-size: 16px; }
 
+/* Budget and goals */
+.look-goal { background: #12805c; }
+progress { appearance: none; display: block; width: 100%; height: 10px; border: 0; border-radius: 5px; background: #e3e8f8; overflow: hidden; }
+progress::-webkit-progress-bar { background: #e3e8f8; }
+progress::-webkit-progress-value { border-radius: 5px; background: var(--blue); }
+progress::-moz-progress-bar { border-radius: 5px; background: var(--blue); }
+progress.on-ink, progress.on-ink::-webkit-progress-bar { background: rgba(255, 255, 255, .16); }
+progress.on-ink::-webkit-progress-value { background: #8fb0ff; }
+progress.on-ink::-moz-progress-bar { background: #8fb0ff; }
+progress.over::-webkit-progress-value { background: #e07b39; }
+progress.over::-moz-progress-bar { background: #e07b39; }
+.bar { padding: 0 20px 20px; }
+.over { color: var(--warn); }
+.plan { width: 100%; border-collapse: collapse; }
+.plan th, .plan td { padding: 12px 8px; border-top: 1px solid var(--line); text-align: right; font-weight: 400; white-space: nowrap; }
+.plan thead th, .plan thead td { padding-top: 0; border: 0; font-size: 13px; color: var(--muted); }
+.plan tr > :first-child { padding-left: 20px; text-align: left; font-weight: 500; }
+.plan tr > :last-child { padding-right: 20px; }
+.plan tbody td:last-child, .plan tfoot th, .plan tfoot td { font-weight: 600; }
+.goals { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 16px; max-width: 1048px; }
+.goal { color: var(--text); }
+.goal-head { display: flex; align-items: center; gap: 12px; }
+.goal-head h1, .goal-head h2 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.goal-head h1 { font-size: 20px; letter-spacing: -0.02em; }
+.cost.flat { padding: 0; }
+.aside-amount { display: none; align-items: center; justify-content: flex-end; gap: 8px; }
+.aside-amount .in { width: 96px; height: 44px; }
+.part:has(option[value="occasional"]:checked) .aside-amount { display: flex; }
+.ink .figure a { color: #fff; text-decoration: underline; }
+form:has(#account option:not([value=""]):checked) .by-hand { display: none; }
+
 /* Short messages */
 .message { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 28px; min-height: 100vh; max-width: 488px; margin: 0 auto; padding: 24px; }
 .message div { display: flex; flex-direction: column; gap: 8px; }
@@ -472,6 +503,7 @@ textarea.in[aria-invalid] { border-width: 2px; background: #fffafa; }
 .message p { font-size: 16px; color: var(--muted); }
 
 @media (max-width: 1080px) {
+  .number-first > aside { order: -1; }
   .two { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 900px) {
@@ -492,6 +524,12 @@ textarea.in[aria-invalid] { border-width: 2px; background: #fffafa; }
   .filters .sel { flex: 1 1 140px; min-width: 0; max-width: none; }
   .sum { min-width: 0; }
   .rule-form { grid-template-columns: minmax(0, 1fr); }
+  .plan { font-size: 13px; }
+  .plan th, .plan td { padding: 12px 4px; }
+  .plan tr > :first-child { padding-left: 16px; }
+  .plan tr > :last-child { padding-right: 16px; }
+  .part { flex-wrap: wrap; }
+  .part .aside-amount { order: 1; flex-basis: 100%; }
   .badge.rise { display: none; }
   .news .row-words, .maybe .row-words { flex-basis: calc(100% - 60px); }
   .sources { grid-template-columns: minmax(0, 1fr); }

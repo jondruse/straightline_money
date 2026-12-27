@@ -1,0 +1,24 @@
+{% extends "app.html" %}
+{% import "_goal_words.html" as w %}
+{% block title %}Goals{% endblock %}
+{% block at_goals %} class="on" aria-current="page"{% endblock %}
+{% block tab_more %} aria-current="page"{% endblock %}
+{% block main %}
+{% if goals.is_empty() %}
+<header class="lead"><h1>What are you saving for?</h1><p>Give it an amount, and a date if there is one. Straightline shows how far along you are and what it takes each month.</p></header>
+<div><a class="btn pri mid" href="/goals/new">{{ crate::ui::icon("plus", 18, 2.0) }}Add a goal</a></div>
+{% else %}
+<header class="page-head with-action"><div><h1>Goals</h1></div><a class="btn" href="/goals/new">{{ crate::ui::icon("plus", 18, 1.9) }}Add a goal</a></header>
+<div class="goals">
+  {% for g in goals %}
+  <a class="card padded goal" href="/goals/{{ g.id }}">
+    <div class="goal-head"><span class="look look-goal">{{ crate::ui::icon("goal", 18, 2.0) }}</span><h2>{{ g.name }}</h2>{% call w::badge(g, today) %}{% endcall %}</div>
+    <div class="cost flat"><p><b>{{ crate::ui::whole(g.money(g.saved)) }}</b> of {{ crate::ui::whole(g.money(g.target)) }}</p><span class="help">{{ g.percent() }}%</span></div>
+    <progress max="100" value="{{ g.percent() }}" aria-label="{{ g.name }}">{{ g.percent() }}%</progress>
+    <p class="help">{{ g.words(*today) }}</p>
+    {% if let Some(a) = g.account %}<p class="help">In {{ a.1 }}</p>{% endif %}
+  </a>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

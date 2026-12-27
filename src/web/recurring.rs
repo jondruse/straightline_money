@@ -13,13 +13,13 @@ use serde::Deserialize;
 use super::{
     App, AppState, Csrf, Result, Token,
     pages::{self, Shell, today},
-    render, render_with_problems,
+    render, render_with_problems, typed_amount,
 };
 use crate::{
     accounts::{self, Listed},
     categories::{self, Category},
     cycles::Every,
-    money::{Currency, Money},
+    money::Currency,
     recurring::{self, Cost, Details, Flag, Item, Kind, Overlap, SERVICES, State as Status},
 };
 
@@ -310,7 +310,7 @@ fn current(item: &Item) -> Fields {
         name: item.name.clone(),
         kind: item.kind.name().into(),
         every: item.every.name().into(),
-        amount: plain(item.amount()),
+        amount: crate::ui::plain(item.amount()),
         next: day(item.next(today())),
         account: id(item.account.as_ref().map(|a| a.0)),
         payee: String::new(),
@@ -321,14 +321,6 @@ fn current(item: &Item) -> Fields {
         url: item.cancel_url.clone().unwrap_or_default(),
         notes: item.notes.clone().unwrap_or_default(),
     }
-}
-
-/// "9.99", for a field.
-fn plain(money: Money) -> String {
-    let text = money.to_string();
-    text.chars()
-        .filter(|c| c.is_ascii_digit() || *c == '.')
-        .collect()
 }
 
 pub async fn new_page(
@@ -396,8 +388,7 @@ async fn save(
     }
     let mut amount = None;
     if !has_charges {
-        let text = fields.amount.trim().replace(['$', ','], "");
-        amount = Money::parse(&text, currency).ok().filter(|m| m.minor > 0);
+        amount = typed_amount(&fields.amount, currency).filter(|m| m.minor > 0);
         if amount.is_none() {
             problems.amount = Some("Enter what it costs, such as 9.99.");
         }

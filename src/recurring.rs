@@ -579,15 +579,8 @@ impl Item {
 
     /// What it costs each time: the latest price, or about that if it's different every time.
     pub fn cents(&self) -> i64 {
-        let latest = &self.charges[self.charges.len().saturating_sub(4)..];
-        match latest.last() {
-            None => self.expected.unwrap_or(0),
-            Some(last) if !self.varies() => last.cents,
-            Some(_) => {
-                let sum: i128 = latest.iter().map(|c| i128::from(c.cents)).sum();
-                i64::try_from(sum / latest.len() as i128).unwrap_or(i64::MAX)
-            }
-        }
+        self.average(self.charges.len())
+            .unwrap_or(self.expected.unwrap_or(0))
     }
 
     pub fn money(&self, cents: impl Borrow<i64>) -> Money {
@@ -658,6 +651,57 @@ impl Item {
             .take_while(|day| *day <= to)
             .filter(|day| *day >= first)
             .collect()
+    }
+
+    /// What it was expected to cost between two days, and the next day there that it's due.
+    /// A charge counts at the price from before it, so that an increase shows.
+    pub fn planned(&self, from: Date, to: Date, today: Date) -> (i64, Option<Date>) {
+        let charged = self.charges.iter().enumerate();
+        let mut planned = charged
+            .filter(|(_, c)| (from..=to).contains(&c.day))
+            .fold(0_i64, |sum, (i, _)| sum.saturating_add(self.usual(i)));
+        if !self.is_active() || self.missed().is_some() {
+            return (planned, None);
+        }
+        let expected = match (self.last(), self.next_day.or(self.trial_ends)) {
+            (Some(last), _) => Some((last.day, 1)),
+            (None, first) => first.map(|day| (day, 0)),
+        };
+        let Some((start, skip)) = expected else {
+            return (planned, None);
+        };
+        let mut due = Vec::new();
+        for times in skip.. {
+            let day = self.every.after(start, times);
+            // One that is a little late can still come this month.
+            let is_late = times == 1 && skip == 1 && day < from && (from..=to).contains(&today);
+            if day > to {
+                break;
+            }
+            if day >= from || is_late {
+                due.push(day.max(from));
+            }
+        }
+        for _ in &due {
+            planned = planned.saturating_add(self.cents());
+        }
+        (planned, due.first().copied())
+    }
+
+    /// What one of its charges was expected to be.
+    fn usual(&self, index: usize) -> i64 {
+        self.average(index).unwrap_or(self.charges[index].cents)
+    }
+
+    /// The price after so many charges, or the average of the last few if it varies.
+    fn average(&self, count: usize) -> Option<i64> {
+        let recent = &self.charges[count.saturating_sub(4)..count];
+        let last = recent.last()?;
+        if !self.varies() {
+            return Some(last.cents);
+        }
+        let sum: i128 = recent.iter().map(|c| i128::from(c.cents)).sum();
+        i64::try_from(sum / recent.len() as i128).ok()
     }
 
     /// Each price it has had, and since when. Newest first.

@@ -13,6 +13,7 @@ use super::{AppState, Csrf, Me, Result, Token, address::Address, render};
 use crate::{
     accounts::{self, Listed},
     auth::User,
+    budget::{self, Books, Budget, Part},
     household as people,
     money::Money,
     recurring,
@@ -64,6 +65,10 @@ struct Home {
     recent: Vec<Transaction>,
     count: usize,
     subscriptions: Option<recurring::Cost>,
+    /// Flexible spending this month, if there is a budget.
+    budget: Option<Budget>,
+    /// The month to set a first budget for, if there is none.
+    to_plan: Option<Date>,
     /// The latest price increase that nobody has dealt with.
     went_up: Option<Increase>,
 }
@@ -109,7 +114,12 @@ pub async fn home(
             _ => None,
         })
     });
+    let books = Books::load(&app.db, today()).await?;
+    let budget = books.month(budget::first(today()));
+    let next = budget::month_to_plan(today());
     render(Home {
+        to_plan: books.number(next).is_none().then_some(next),
+        budget: Some(budget).filter(|b| b.number.is_some()),
         went_up: increases.max_by_key(|i| i.day),
         subscriptions: recurring::cost(&items, recurring::Kind::Subscription),
         needs_someone: connections.iter().any(sync::Status::needs_someone),
@@ -123,6 +133,22 @@ pub async fn home(
             .strftime("%A, %B %-d")
             .to_string(),
     })
+}
+
+#[derive(Template)]
+#[template(path = "more.html")]
+struct More {
+    shell: Shell,
+}
+
+/// What doesn't fit in the bar at the bottom of a phone.
+pub async fn more(
+    State(app): AppState,
+    Extension(Csrf(csrf)): Token,
+    headers: HeaderMap,
+) -> Result {
+    let shell = Shell::load(&app, &headers, csrf).await?;
+    render(More { shell })
 }
 
 #[derive(Template)]

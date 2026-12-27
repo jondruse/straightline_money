@@ -7,7 +7,9 @@
 mod accounts;
 mod address;
 mod assets;
+mod budget;
 mod categories;
+mod goals;
 mod household;
 mod import;
 mod pages;
@@ -133,6 +135,21 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/subscriptions/{id}/cancel", post(recurring::cancel))
         .route("/subscriptions/{id}/merge", post(recurring::merge))
         .route("/subscriptions/{id}/delete", post(recurring::delete))
+        .route("/budget", get(budget::page))
+        .route(
+            "/budget/plan",
+            get(budget::plan_page).post(budget::save_plan),
+        )
+        .route("/goals", get(goals::page).post(goals::add))
+        .route("/goals/new", get(goals::new_page))
+        .route("/goals/{id}", get(goals::detail).post(goals::edit))
+        .route("/goals/{id}/money", post(goals::put))
+        .route(
+            "/goals/{id}/money/{entry}/delete",
+            post(goals::delete_entry),
+        )
+        .route("/goals/{id}/delete", post(goals::delete))
+        .route("/more", get(pages::more))
         .route("/categories", get(categories::page).post(categories::add))
         .route("/categories/{id}/rename", post(categories::rename))
         .route("/categories/{id}/delete", post(categories::delete))
@@ -369,3 +386,13 @@ impl IntoResponse for Failure {
 
 type Me = Extension<User>;
 type Token = Extension<Csrf>;
+
+/// An amount that a person typed, such as "$1,200". Never negative.
+fn typed_amount(text: &str, currency: crate::money::Currency) -> Option<crate::money::Money> {
+    let text = text.trim().replace(['$', ','], "");
+    let money = crate::money::Money::parse(&text, currency).ok()?;
+    // More than anyone has, and small enough to add up safely.
+    (0..=100_000_000_000_000)
+        .contains(&money.minor)
+        .then_some(money)
+}

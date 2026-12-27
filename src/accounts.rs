@@ -94,6 +94,18 @@ pub async fn currency(db: &mut SqliteConnection, account_id: i64) -> Result<Curr
     code.parse()
 }
 
+/// The currency of most transactions, which budgets and totals are in.
+pub async fn main_currency(db: &SqlitePool) -> Result<Currency> {
+    let code: Option<String> = sqlx::query_scalar(
+        "SELECT currency FROM accounts WHERE tracked = 1 GROUP BY currency
+         ORDER BY SUM((SELECT COUNT(*) FROM transactions WHERE account_id = accounts.id)) DESC,
+             MIN(id) LIMIT 1",
+    )
+    .fetch_optional(db)
+    .await?;
+    code.map_or(Ok(Currency::USD), |c| c.parse())
+}
+
 /// Whether a provider keeps this account up to date.
 pub async fn is_connected(db: &mut SqliteConnection, account_id: i64) -> sqlx::Result<bool> {
     sqlx::query_scalar("SELECT connection_id IS NOT NULL FROM accounts WHERE id = ?")

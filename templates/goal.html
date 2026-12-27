@@ -1,0 +1,51 @@
+{% extends "app.html" %}
+{% import "_goal_words.html" as w %}
+{% import "_field.html" as f %}
+{% block title %}{% if let Some(g) = goal %}{{ g.name }}{% else %}Add a goal{% endif %}{% endblock %}
+{% block at_goals %} class="on"{% endblock %}
+{% block tab_more %} aria-current="page"{% endblock %}
+{% block main %}
+{% if goal.is_none() %}<header class="lead"><h1>Add a goal</h1><p>An emergency fund, a trip, a new roof.</p></header>{% endif %}
+<div class="two">
+  <div class="column">
+    {% if let Some(g) = goal %}
+    <section class="card padded goal">
+      <div class="goal-head"><span class="look look-goal">{{ crate::ui::icon("goal", 18, 2.0) }}</span><h1>{{ g.name }}</h1>{% call w::badge(g, today) %}{% endcall %}</div>
+      <div class="cost flat"><p><b>{{ g.money(g.saved) }}</b> of {{ g.money(g.target) }}</p><span class="help">{{ g.percent() }}%</span></div>
+      <progress max="100" value="{{ g.percent() }}" aria-label="Progress">{{ g.percent() }}%</progress>
+      <p>{{ g.words(*today) }}</p>
+    </section>
+    {% endif %}
+    <form class="card padded" method="post" action="/goals{% if let Some(g) = goal %}/{{ g.id }}{% endif %}">
+      <input type="hidden" name="csrf" value="{{ shell.csrf }}">
+      {% if goal.is_some() %}<h2>Details</h2>{% endif %}
+      {% call f::text("name", "Name", fields.name, "text", problems.name) %}{% endcall %}
+      <div class="pair">
+        {% call f::text("target", "How much", fields.target, "text", problems.target) %}{% endcall %}
+        {% call f::text("by", "By when, if it matters", fields.by, "date", problems.by) %}{% endcall %}
+      </div>
+      <div class="field"><label for="account">Where the money is</label><select class="in" id="account" name="account"{% if problems.account.is_some() %} aria-invalid="true" aria-describedby="account-problem"{% endif %}><option value="">I’ll enter what I save</option>{% for a in accounts %}<option value="{{ a.id }}"{% if crate::ui::same(a.id, fields.account) %} selected{% endif %}>{{ a.name }}{% if let Some(b) = a.balance %}, {{ b }}{% endif %}</option>{% endfor %}</select>{% if let Some(words) = problems.account %}<span class="problem" id="account-problem">{{ crate::ui::icon("alert", 14, 2.2) }}{{ words }}</span>{% endif %}<span class="help">With an account, its whole balance counts toward this goal.</span></div>
+      {% if goal.is_none() %}<div class="by-hand">{% call f::text("saved", "Saved so far", fields.saved, "text", problems.saved) %}{% endcall %}</div>{% endif %}
+      <div class="footer"><a class="btn" href="/goals">Back</a><button class="btn pri mid">Save</button></div>
+    </form>
+  </div>
+  {% if let Some(g) = goal %}
+  <aside class="column">
+    {% if g.account.is_none() %}
+    <section class="card padded"><h2>Money in or out</h2>
+      <form class="stack" method="post" action="/goals/{{ g.id }}/money"><input type="hidden" name="csrf" value="{{ shell.csrf }}">
+        {% call f::text("amount", "Amount", amount, "text", problems.money) %}{% endcall %}
+        <div class="actions"><button class="btn" name="way" value="in">Add it</button><button class="btn" name="way" value="out">Take it out</button></div></form>
+      <p class="help">This only keeps count. It moves nothing at your bank.</p>
+    </section>
+    {% if !entries.is_empty() %}
+    <section class="card" aria-labelledby="entries"><div class="card-head"><h2 id="entries">History</h2></div>
+      {% for e in entries %}<div class="row"><span class="row-words"><span>{{ g.money(e.amount) }}</span><small>{{ e.day.strftime("%B %-d, %Y") }}</small></span><form method="post" action="/goals/{{ g.id }}/money/{{ e.id }}/delete"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="square" aria-label="Remove {{ g.money(e.amount) }}">{{ crate::ui::icon("close", 18, 1.9) }}</button></form></div>{% endfor %}
+    </section>
+    {% endif %}
+    {% endif %}
+    <form method="post" action="/goals/{{ g.id }}/delete"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn danger">Delete this goal</button></form>
+  </aside>
+  {% endif %}
+</div>
+{% endblock %}

@@ -41,6 +41,12 @@ Straightline finds charges that repeat every week, two weeks, month, three month
 
 Yearly charges need more than a year of history. Banks often send only 90 days through SimpleFIN, so import an older file for those. Straightline helps you cancel, but it can't cancel anything for you.
 
+## Budget and goals
+
+The budget has three parts. **Fixed** is your bills and subscriptions, which Straightline fills in. **Occasional** is for costs such as trips and gifts: set something aside each month, and what you don't spend carries over. **Flexible** is one number for everything else. You choose which categories go where.
+
+A savings goal follows an account's balance, or the amounts you enter by hand.
+
 ## Settings
 
 | Variable | Default in Docker | What it is |

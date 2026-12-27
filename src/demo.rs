@@ -9,7 +9,7 @@ use sqlx::SqlitePool;
 
 use crate::{
     accounts::{self, Kind, NewAccount},
-    categories,
+    categories, goals,
     import::{self, Incoming, Source, Statement},
     money::{Currency, Money},
 };
@@ -179,6 +179,29 @@ pub async fn fill(db: &SqlitePool, today: Date) -> Result<usize> {
         }
     }
     tx.commit().await?;
+
+    let goals = [
+        ("Emergency fund", 1_500_000, None, EMERGENCY),
+        (
+            "Trip to the coast",
+            500_000,
+            Some(today.checked_add(6.months())?),
+            JOINT,
+        ),
+    ];
+    for (name, cents, by_day, account) in goals {
+        let account_id = sqlx::query_scalar("SELECT id FROM accounts WHERE provider_id = ?")
+            .bind(format!("demo-account-{account}"))
+            .fetch_one(db)
+            .await?;
+        let goal = goals::Details {
+            name: name.into(),
+            target: Money::usd(cents),
+            by_day,
+            account_id: Some(account_id),
+        };
+        goals::save(db, None, &goal).await?;
+    }
     Ok(added)
 }
 
