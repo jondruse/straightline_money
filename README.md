@@ -2,7 +2,7 @@
 
 An open source, self-hosted money tracker. One small binary, one SQLite file, and no telemetry.
 
-This is an early build. So far it has household logins, bank sync, file import, transactions, categories, subscriptions, bills, a forecast, budgets and goals. Reports and alerts are still to come.
+This is an early build. So far it has household logins, bank sync, file import, transactions, categories, subscriptions, bills, a forecast, budgets, goals, and reports on net worth and spending. Alerts are still to come.
 
 ## Run it
 
@@ -40,6 +40,12 @@ docker compose restart straightline
 Straightline finds charges that repeat every week, two weeks, month, three months or year, including bills with a different amount each time. Subscriptions asks you to check the list, then tells you about new ones, higher prices, missed charges, yearly renewals, services that overlap, and charges after you cancel. You can add free trials by hand.
 
 Yearly charges need more than a year of history. Banks often send only 90 days through SimpleFIN, so import an older file for those. Straightline helps you cancel, but it can't cancel anything for you.
+
+## Net worth and spending
+
+Net worth adds up every account that counts, over any time and by month. Spending shows each month by category, without moves between your own accounts or card payments.
+
+An account from a file may have no balance yet. If the file has a running balance that adds up, Straightline uses it. If not, open the account and enter what your bank shows. Between balances, Straightline works out the rest from transactions. You can also add a house, a car, cash or a loan by hand, and update what it's worth when you like.
 
 ## Calendar and forecast
 

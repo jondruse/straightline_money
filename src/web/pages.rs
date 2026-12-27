@@ -9,7 +9,7 @@ use axum::{
 use jiff::{ToSpan, civil::Date};
 use serde::Deserialize;
 
-use super::{AppState, Csrf, Me, Result, Token, address::Address, render};
+use super::{AppState, Csrf, Me, Result, Token, address::Address, render, spending, worth};
 use crate::{
     accounts::{self, Listed},
     auth::User,
@@ -65,6 +65,10 @@ struct Home {
     recent: Vec<Transaction>,
     count: usize,
     subscriptions: Option<recurring::Cost>,
+    /// Net worth over time, if any balance is known.
+    worth: Option<worth::Card>,
+    /// This month's spending next to last month's.
+    spending: Option<spending::Card>,
     /// What is due in the next week.
     week: Option<Week>,
     /// Flexible spending this month, if there is a budget.
@@ -158,6 +162,7 @@ pub async fn home(
     Extension(Csrf(csrf)): Token,
     headers: HeaderMap,
     Query(imported): Query<Imported>,
+    Query(asked): Query<worth::Asked>,
 ) -> Result {
     let everything = Filter::default();
     let mut recent = transactions::list(&app.db, &everything).await?;
@@ -181,6 +186,8 @@ pub async fn home(
     let budget = books.month(budget::first(today()));
     let next = budget::month_to_plan(today());
     render(Home {
+        worth: worth::card(&app, &asked, "/").await?,
+        spending: spending::card(&app).await?,
         week: Week::load(&app, &items).await?,
         to_plan: books.number(next).is_none().then_some(next),
         budget: Some(budget).filter(|b| b.number.is_some()),

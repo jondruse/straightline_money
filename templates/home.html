@@ -1,4 +1,5 @@
 {% extends "app.html" %}
+{% import "_chart.html" as chart %}
 {% block title %}Home{% endblock %}
 {% block at_home %} class="on" aria-current="page"{% endblock %}
 {% block tab_home %} aria-current="page"{% endblock %}
@@ -12,15 +13,26 @@
 <header class="lead"><h1>You’re in, {{ me.name }}</h1><p>Bring in your money. Pick one to start, and add another later if you like.</p></header>
 {% include "_sources.html" %}
 {% else %}
+{% if let Some(w) = worth %}<section class="ink forecast">{% call chart::worth(w) %}{% endcall %}<a class="more" href="/net-worth">See by month</a></section>{% endif %}
 <section class="card list" aria-label="Accounts">
   {% for account in accounts %}
   <div class="row tall">
     <span class="tile">{{ crate::ui::icon("bank", 20, 1.9) }}</span>
-    <span class="row-words"><span>{{ account.name }}</span><small>{% if let Some(bank) = account.institution %}{{ bank }}, {% endif %}{{ account.kind.label() }}, {{ crate::ui::counted(account.transactions, "transaction") }}</small></span>
-    {% if let Some(balance) = account.balance %}<strong>{{ balance }}</strong>{% else %}<small>No balance yet</small>{% endif %}
+    <span class="row-words"><a class="plain" href="/accounts/{{ account.id }}">{{ account.name }}</a><small>{% if let Some(bank) = account.institution %}{{ bank }}, {% endif %}{{ account.kind.label() }}, {{ crate::ui::counted(account.transactions, "transaction") }}</small></span>
+    {% if let Some(balance) = account.balance %}<strong>{{ balance }}</strong>{% else %}<a href="/accounts/{{ account.id }}">Add balance</a>{% endif %}
   </div>
   {% endfor %}
 </section>
+{% if let Some(s) = spending %}
+<section class="card padded list" aria-labelledby="spending">
+  <div class="cost flat"><div><h2 id="spending"><span data-chart-label>Spending in {{ s.month.strftime("%B") }}</span></h2><p><b data-chart-value>{{ crate::ui::whole(s.spent) }}</b></p>{% if let Some(words) = s.change %}<span class="help">{{ words }}</span>{% endif %}</div><a href="/spending">See all</a></div>
+  {% if s.plot.other.is_some() %}<div class="keys"><span><i></i>{{ s.month.strftime("%B") }}</span><span><i class="then"></i>{{ s.before.strftime("%B") }}</span></div>{% endif %}
+  <div class="chart light">
+    {% call chart::line(s.plot, "Spending so far this month") %}{% endcall %}
+    <div class="chart-days"><span>1</span><span>Middle of the month</span><span>End</span></div>
+  </div>
+</section>
+{% endif %}
 {% if let Some(w) = week %}
 <section class="card list" aria-labelledby="week">
   <div class="card-head side-by-side"><div><h2 id="week">Next 7 days</h2>{% if let Some(total) = w.total %}<span class="help">{{ crate::ui::whole(*total) }} going out</span>{% endif %}</div><a href="/calendar">See all</a></div>

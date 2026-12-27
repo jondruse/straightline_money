@@ -40,6 +40,7 @@
 {% endfor %}
 {% if groups.is_empty() && connections.is_empty() %}
 {% include "_sources.html" %}
+<p><a href="/accounts/new">Or add an account by hand</a></p>
 {% else %}
 <div class="two" id="accounts">
   <div class="column">
@@ -49,11 +50,11 @@
       {% for a in g.accounts %}
       <div class="row account{% if !a.tracked %} off{% endif %}">
         <span class="tile">{{ crate::ui::icon("bank", 20, 1.9) }}</span>
-        <span class="row-words"><a href="/transactions?account={{ a.id }}">{{ a.name }}</a><small>{% if let Some(bank) = a.institution %}{{ bank }}{% if !a.connected %}, {% endif %}{% endif %}{% if !a.connected %}{% if a.institution.is_none() %}Not updated by itself{% else %}not updated by itself{% endif %}{% endif %}</small></span>
+        <span class="row-words"><a href="/accounts/{{ a.id }}">{{ a.name }}</a><small>{% if let Some(bank) = a.institution %}{{ bank }}{% if !a.connected %}, {% endif %}{% endif %}{% if !a.connected %}{% if a.institution.is_none() %}Not updated by itself{% else %}not updated by itself{% endif %}{% endif %}</small></span>
         <form class="account-form" method="post" action="/accounts/{{ a.id }}" hx-post="/accounts/{{ a.id }}" hx-trigger="change" hx-target="#accounts" hx-select="#accounts" hx-swap="outerHTML">
           <input type="hidden" name="csrf" value="{{ shell.csrf }}">
           <select class="sel" id="kind-{{ a.id }}" name="kind" aria-label="Type of {{ a.name }}">{% for k in Kind::ALL %}<option value="{{ k.name() }}"{% if a.is_kind(k) %} selected{% endif %}>{{ k.label() }}</option>{% endfor %}</select>
-          <span class="sum">{% if let Some(balance) = a.balance %}{{ balance }}{% else %}<small>No balance</small>{% endif %}</span>
+          <span class="sum">{% if let Some(balance) = a.balance %}{{ balance }}{% else %}<a href="/accounts/{{ a.id }}">Add balance</a>{% endif %}</span>
           <input class="sw" id="tracked-{{ a.id }}" type="checkbox" role="switch" name="tracked" value="yes" aria-label="Track {{ a.name }}"{% if a.tracked %} checked{% endif %}>
           <noscript><button class="btn">Save</button></noscript>
         </form>
@@ -71,11 +72,12 @@
       {% endfor %}
     </section>
     {% endfor %}
+    <section class="card"><a class="row" href="/accounts/new"><span class="tile">{{ crate::ui::icon("plus", 20, 2.0) }}</span><span class="row-words"><span>Add a house, car or cash</span></span></a></section>
   </div>
   <aside class="column">
     {% if let Some(w) = worth %}
     <section class="ink padded" aria-live="polite">
-      <div class="total"><span class="ink-label">Your net worth</span><b class="net">{{ w.net }}</b></div>
+      <div class="total"><span class="ink-label">Your net worth</span><b class="net">{{ w.net }}</b><a class="more" href="/net-worth">See it over time</a></div>
       {% for side in w.sides %}
       <div class="legend">
         <div><span class="ink-label">{{ side.label }}</span><strong>{{ side.total }}</strong></div>

@@ -6,6 +6,7 @@ use straightline::{
     db, demo,
     import::{self, Incoming, Source, Statement, Summary},
     money::{Currency, Money},
+    worth,
 };
 use tempfile::TempDir;
 
@@ -243,18 +244,22 @@ async fn net_worth_uses_each_accounts_latest_balance_and_keeps_currencies_apart(
         .execute(&db)
         .await
         .unwrap();
-    let worth = async |day| accounts::net_worth(&db, day).await.unwrap();
-    assert_eq!(worth(TODAY).await, [Money::new(40, euro), Money::usd(175)]);
-    assert_eq!(worth(date(2026, 12, 2)).await, [Money::usd(100)]);
-    assert!(worth(date(2026, 11, 1)).await.is_empty());
+    let all = worth::load(&db).await.unwrap();
+    let total = |currency, day| worth::total(&all, currency, day).minor;
+    assert_eq!((total(Currency::USD, TODAY), total(euro, TODAY)), (175, 40));
+    // One that wasn't known yet counts with its first balance, so it doesn't look like a loss.
+    assert_eq!(total(Currency::USD, date(2026, 12, 2)), 25);
+    let since = worth::since(&all, Currency::USD);
+    assert_eq!(since, Some(date(2026, 12, 1)));
 }
 
 #[tokio::test]
 async fn the_demo_household_matches_the_designs() {
     let (_dir, db) = database().await;
     let added = demo::fill(&db, TODAY).await.unwrap();
-    let worth = accounts::net_worth(&db, TODAY).await.unwrap();
-    assert_eq!(worth[0].to_string(), "$184,320.00");
+    let all = worth::load(&db).await.unwrap();
+    let total = worth::total(&all, Currency::USD, TODAY);
+    assert_eq!(total.to_string(), "$184,320.00");
     let saved = count(&db, "SELECT COUNT(*) FROM transactions").await;
     assert_eq!(added as i64, saved);
     assert!(saved > 150, "{saved}");

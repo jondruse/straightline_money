@@ -1,0 +1,45 @@
+{% extends "app.html" %}
+{% import "_field.html" as f %}
+{% block title %}{% if let Some(a) = account %}{{ a.name }}{% else %}Add an account{% endif %}{% endblock %}
+{% block at_accounts %} class="on"{% endblock %}
+{% block tab_more %} aria-current="page"{% endblock %}
+{% block main %}
+{% if let Some(a) = account %}
+<header class="page-head with-action"><div><h1>{{ a.name }}</h1><span>{{ a.kind.label() }}{% if let Some(bank) = a.institution %}, {{ bank }}{% endif %}</span></div><div class="actions">{% if a.transactions > 0 %}<a class="btn" href="/transactions?account={{ a.id }}">{{ crate::ui::counted(a.transactions, "transaction") }}</a>{% endif %}<a class="btn" href="/accounts">All accounts</a></div></header>
+<div class="two">
+  <div class="column">
+    <section class="card padded">
+      <div class="cost flat"><p><b>{% if let Some(b) = a.balance %}{{ b }}{% else %}No balance yet{% endif %}</b></p></div>
+      {% if a.connected %}<p class="help">SimpleFIN keeps this balance up to date.</p>
+      {% else %}
+      {% if a.balance.is_none() %}<p>Enter what your bank shows today. Straightline uses it for your net worth and the forecast.</p>{% endif %}
+      <form class="stack" method="post" action="/accounts/{{ a.id }}/balance"><input type="hidden" name="csrf" value="{{ shell.csrf }}">
+        <div class="pair">{% if a.kind.is_debt() %}{% call f::text("balance", "What you owe", fields.balance, "text", problems.balance) %}{% endcall %}{% else %}{% call f::text("balance", "Balance", fields.balance, "text", problems.balance) %}{% endcall %}{% endif %}
+        {% call f::text("day", "On this day", fields.day, "date", problems.day) %}{% endcall %}</div>
+        <div><button class="btn pri">Save balance</button></div></form>
+      {% if a.transactions > 0 %}<p class="help">Transactions that you import after that day change it by themselves.</p>{% endif %}
+      {% endif %}
+    </section>
+    <form class="card padded" method="post" action="/accounts/{{ a.id }}/rename"><input type="hidden" name="csrf" value="{{ shell.csrf }}">
+      {% call f::text("name", "Name", fields.name, "text", problems.name) %}{% endcall %}<div><button class="btn">Save name</button></div></form>
+  </div>
+  <aside class="column">
+    {% if !on_file.is_empty() %}
+    <section class="card" aria-labelledby="history"><div class="card-head"><h2 id="history">Balances on file</h2></div>
+      {% for (day, money) in on_file %}<div class="row slim"><span class="row-words"><span>{{ money }}</span><small>{{ day.strftime("%B %-d, %Y") }}</small></span>{% if !a.connected %}<form method="post" action="/accounts/{{ a.id }}/balance/{{ day }}/delete"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="square" aria-label="Remove the balance on {{ day.strftime("%B %-d, %Y") }}">{{ crate::ui::icon("close", 18, 1.9) }}</button></form>{% endif %}</div>{% endfor %}
+    </section>
+    {% endif %}
+    {% if a.can_delete() %}<form method="post" action="/accounts/{{ a.id }}/delete"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn danger">Delete this account</button></form>{% endif %}
+  </aside>
+</div>
+{% else %}
+<header class="lead"><h1>Add an account</h1><p>A house, a car, cash, or an account at a bank that you don’t connect.</p></header>
+<form class="card padded list" method="post" action="/accounts/new"><input type="hidden" name="csrf" value="{{ shell.csrf }}">
+  {% call f::text("name", "Name", fields.name, "text", problems.name) %}{% endcall %}
+  <div class="pair"><div class="field"><label for="kind">Type</label><select class="in" id="kind" name="kind">{% for k in Kind::ALL %}<option value="{{ k.name() }}"{% if fields.kind == k.name() %} selected{% endif %}>{{ k.label() }}</option>{% endfor %}</select></div>
+  {% call f::text("balance", "What it’s worth or holds", fields.balance, "text", problems.balance) %}{% endcall %}</div>
+  <span class="help">For a card or a loan, enter what you owe. You can change this later.</span>
+  <div class="footer"><a class="btn" href="/accounts">Back</a><button class="btn pri mid">Add it</button></div>
+</form>
+{% endif %}
+{% endblock %}

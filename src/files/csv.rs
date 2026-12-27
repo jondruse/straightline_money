@@ -291,6 +291,39 @@ impl Table {
         pairs.is_some_and(|p| p.iter().any(|(a, b)| a != b))
     }
 
+    /// The balance after the newest transaction, if a column has it. Each row has to follow
+    /// from the one before it, so this can't be mistaken for something else.
+    pub fn balance(&self, choices: &Choices) -> Option<(Date, Money)> {
+        let rows: Option<Vec<(Date, i64, &Row)>> = self
+            .rows
+            .iter()
+            .map(|row| {
+                let (day, money, ..) = read_row(row, choices).ok()?;
+                Some((day, money.minor, row))
+            })
+            .collect();
+        let mut rows = rows.filter(|r| r.len() > 1)?;
+        let unused = (0..choices.columns.len()).filter(|i| choices.columns[*i] == Use::Nothing);
+        let unused: Vec<usize> = unused.collect();
+        // Banks put either the oldest or the newest first.
+        for _ in 0..2 {
+            let in_order = rows.windows(2).all(|w| w[0].0 <= w[1].0);
+            for column in unused.iter().filter(|_| in_order) {
+                let held = |row: &Row| Some(amount(row.cells.get(*column)?)?.minor);
+                let follows = |w: &[(Date, i64, &Row)]| {
+                    let before = held(w[0].2)?.checked_add(w[1].1)?;
+                    Some(before == held(w[1].2)?)
+                };
+                if rows.windows(2).all(|w| follows(w) == Some(true)) {
+                    let (day, _, row) = rows.last()?;
+                    return Some((*day, Money::usd(held(row)?)));
+                }
+            }
+            rows.reverse();
+        }
+        None
+    }
+
     pub fn read(&self, choices: &Choices) -> Reading {
         let mut reading = Reading::default();
         let mut ids = Ids::default();
@@ -495,6 +528,26 @@ mod tests {
 
     fn row(day: &str, cents: i64, payee: &str) -> (String, i64, String) {
         (day.into(), cents, payee.into())
+    }
+
+    #[test]
+    fn a_running_balance_has_to_add_up() {
+        let up = "Date,Description,Amount,Balance\n1/3/2026,A,-96.00,\"5,212.40\"\n\
+            1/5/2026,B,-71.18,\"5,141.22\"\n1/5/2026,C,100.00,\"5,241.22\"\n";
+        let read = |text: &str| {
+            let table = parse(text).unwrap();
+            table
+                .balance(&table.guess())
+                .map(|(day, m)| (day.to_string(), m.minor))
+        };
+        let expected = Some(("2026-01-05".to_owned(), 524_122));
+        assert_eq!(read(up), expected);
+        let mut lines: Vec<&str> = up.lines().collect();
+        lines[1..].reverse();
+        assert_eq!(read(&lines.join("\n")), expected);
+        // Something else that looks like an amount isn't a balance.
+        assert_eq!(read(&up.replace("5,141.22", "5,141.23")), None);
+        assert_eq!(read(&up.replace("5,141.22", "")), None);
     }
 
     #[test]

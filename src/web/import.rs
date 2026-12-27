@@ -202,6 +202,10 @@ async fn prepare(app: &App, shell: Shell, file: Upload, answers: &Answers) -> Re
                 None => table.read(&choices),
             };
             let detail = describe(&reading.transactions, table.rows.len(), "row");
+            let balance = match page.problem {
+                Some(_) => None,
+                None => table.balance(&choices),
+            };
             page.unread = reading.unread;
             let mut part = Part {
                 title: page.file.file_name.clone(),
@@ -211,7 +215,7 @@ async fn prepare(app: &App, shell: Shell, file: Upload, answers: &Answers) -> Re
                 statement: Statement {
                     source: files::CSV,
                     transactions: reading.transactions,
-                    balance: None,
+                    balance,
                     complete_since: None,
                 },
                 target: Target::Unset,

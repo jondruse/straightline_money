@@ -544,6 +544,46 @@ form:has(#account option:not([value=""]):checked) .by-hand { display: none; }
 .event.past > span:last-child { color: var(--muted); font-weight: 400; }
 .event.past .look { opacity: .55; }
 
+/* Reports */
+.wide-ticks { grid-template-columns: 72px minmax(0, 1fr); }
+.change { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 14px; font-weight: 500; color: #d4dbf2; }
+.change.up { color: #7fd6a8; }
+.change small { font-size: 14px; font-weight: 400; color: var(--on-ink); }
+.ink .more { width: max-content; font-size: 14px; color: #fff; text-decoration: underline; }
+.light .chart-ticks text { fill: var(--muted); }
+.light .chart-rule { stroke: var(--line); }
+.light .chart-area { fill: var(--blue); fill-opacity: .08; }
+.light .chart-line { stroke: var(--blue); }
+.light .chart-guide { stroke: var(--soft); }
+.light .chart-dot { fill: var(--blue); stroke: #fff; }
+.light .chart-days, .chart-months { color: var(--muted); }
+.chart-other { fill: none; stroke: #8a94b8; stroke-width: 2; stroke-linejoin: round; stroke-dasharray: 5 4; }
+.keys { display: flex; gap: 18px; font-size: 13px; color: var(--muted); }
+.keys span { display: flex; align-items: center; gap: 8px; }
+.keys i { width: 16px; border-top: 2px solid var(--blue); }
+.keys .then { border-top: 2px dashed #8a94b8; }
+.chart .bars > svg { overflow: hidden; }
+.bar-space { fill: transparent; }
+.bar-fill { fill: #b9c8f5; }
+.bars a:hover .bar-fill { fill: #8fa8ef; }
+.bars a[aria-current] .bar-fill { fill: var(--blue); }
+.chart-months { grid-column: 2; display: flex; padding-top: 10px; font-size: 12px; }
+.chart-months span { flex: 1; text-align: center; }
+.chart-months .on { font-weight: 600; color: var(--text); }
+.scroll .months { min-width: 560px; }
+.plan.months tbody td { font-weight: 400; }
+.plan.months tbody td:nth-child(2) { font-weight: 600; }
+.plain { color: inherit; }
+.plain:hover { text-decoration: underline; }
+.card-foot { padding: 14px 20px; }
+progress.thin { height: 5px; max-width: 280px; margin: 5px 0 3px; }
+.padded > details summary, .explain summary { min-height: 32px; font-size: 14px; font-weight: 500; color: var(--blue); cursor: pointer; }
+.explain { padding: 16px 20px; font-size: 14px; }
+.explain summary { min-height: 0; font-size: 15px; }
+.explain p { margin-top: 12px; }
+.explain dt { margin-top: 12px; font-weight: 600; }
+.explain dd { margin: 2px 0 0; color: var(--muted); }
+
 @media (max-width: 1080px) {
   .number-first > aside { order: -1; }
   .two { grid-template-columns: minmax(0, 1fr); }
@@ -564,7 +604,9 @@ form:has(#account option:not([value=""]):checked) .by-hand { display: none; }
   .tabs a[aria-current] { color: var(--blue); font-weight: 600; }
   .entries .chip, .tag { display: none; }
   .filters .sel { flex: 1 1 140px; min-width: 0; max-width: none; }
-  .sum { min-width: 0; }
+  .sum { flex: none; min-width: 0; }
+  .chart-months { font-size: 10px; }
+  .chart-months span { overflow: hidden; }
   .rule-form { grid-template-columns: minmax(0, 1fr); }
   .plan { font-size: 13px; }
   .plan th, .plan td { padding: 12px 4px; }
@@ -575,6 +617,7 @@ form:has(#account option:not([value=""]):checked) .by-hand { display: none; }
   .badge.rise { display: none; }
   .forecast { padding: 20px 16px; }
   .chart { grid-template-columns: 44px minmax(0, 1fr); gap: 0 8px; }
+  .wide-ticks { grid-template-columns: 62px minmax(0, 1fr); }
   .month > div { min-height: 64px; align-items: center; padding: 4px 2px; }
   .month > b { padding: 8px 0; text-align: center; }
   .event > span:last-child { display: none; }

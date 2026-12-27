@@ -1,0 +1,15 @@
+{% macro line(p, label) %}<svg class="chart-ticks" aria-hidden="true">{% for (y, words) in p.ticks %}<text x="100%" y="{{ y }}" dy="4" text-anchor="end">{{ words }}</text>{% endfor %}</svg>
+    <svg class="chart-plot" role="img" aria-label="{{ label }}" data-points="{{ p.points }}" data-slots="{{ p.slots }}">
+      {% for (y, _) in p.ticks %}<line class="chart-rule" x1="0" x2="100%" y1="{{ y }}" y2="{{ y }}"/>{% endfor %}
+      <svg viewBox="0 0 1000 200" preserveAspectRatio="none" width="100%" height="100%">{% if let Some(area) = p.area %}<path class="chart-area" d="{{ area }}"/>{% endif %}{% if let Some(other) = p.other %}<path class="chart-other" d="{{ other }}" vector-effect="non-scaling-stroke"/>{% endif %}<path class="chart-line" d="{{ p.line }}" vector-effect="non-scaling-stroke"/></svg>
+      <line class="chart-guide" y1="0" y2="100%"/>
+      <circle class="chart-dot" cx="{{ p.dot.0 }}" cy="{{ p.dot.1 }}" r="5"/>
+    </svg>{% endmacro %}
+{% macro worth(w) %}<div class="forecast-head">
+    <div class="total"><h2 class="ink-label"><span data-chart-label>Net worth</span></h2><b data-chart-value>{{ crate::ui::whole(w.now) }}</b><span class="change{% if w.change.minor > 0 %} up{% endif %}">{% if w.change.minor > 0 %}{{ crate::ui::icon("up", 16, 2.2) }}+{% endif %}{{ crate::ui::whole(w.change) }} <small>since {{ w.first.strftime("%B %-d, %Y") }}</small></span></div>
+    <nav class="seg" aria-label="Time range">{% for (key, words) in w.ranges() %}<a href="{{ w.at }}?range={{ key }}"{% if crate::ui::same(key, w.range) %} aria-current="true"{% endif %}>{{ words }}</a>{% endfor %}</nav>
+  </div>
+  <div class="chart wide-ticks">
+    {% call line(w.plot, "Net worth over time") %}{% endcall %}
+    <div class="chart-days"><span>{{ w.first.strftime("%b %-d") }}</span><span>{{ w.middle.strftime("%b %-d") }}</span><span>Today</span></div>
+  </div>{% endmacro %}

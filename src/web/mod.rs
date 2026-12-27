@@ -4,12 +4,14 @@
 //! - Anything that isn't a plain read needs a CSRF token (`check_forms`).
 //! - Everything in `private` needs a login (`require_login`).
 
+mod account;
 mod accounts;
 mod address;
 mod assets;
 mod budget;
 mod calendar;
 mod categories;
+mod chart;
 mod goals;
 mod household;
 mod import;
@@ -17,7 +19,9 @@ mod pages;
 mod recurring;
 mod setup;
 mod sign_in;
+mod spending;
 mod transactions;
+mod worth;
 
 use std::sync::Arc;
 
@@ -110,7 +114,18 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/import/{id}", get(import::review).post(import::submit))
         .route("/import/{id}/cancel", post(import::cancel))
         .route("/accounts", get(accounts::page))
-        .route("/accounts/{id}", post(accounts::change))
+        .route("/accounts/new", get(account::new_page).post(account::add))
+        .route(
+            "/accounts/{id}",
+            get(account::detail).post(accounts::change),
+        )
+        .route("/accounts/{id}/balance", post(account::enter_balance))
+        .route(
+            "/accounts/{id}/balance/{day}/delete",
+            post(account::remove_balance),
+        )
+        .route("/accounts/{id}/rename", post(account::rename))
+        .route("/accounts/{id}/delete", post(account::delete))
         .route("/accounts/{id}/merge", post(accounts::merge))
         .route(
             "/connect",
@@ -124,6 +139,8 @@ pub fn router(app: Arc<App>) -> Router {
             "/transactions/{id}",
             get(transactions::detail).post(transactions::choose),
         )
+        .route("/spending", get(spending::page))
+        .route("/net-worth", get(worth::page))
         .route("/subscriptions", get(recurring::page).post(recurring::add))
         .route("/subscriptions/new", get(recurring::new_page))
         .route("/subscriptions/confirm", post(recurring::confirm))

@@ -17,11 +17,13 @@ pub mod key;
 pub mod money;
 pub mod recurring;
 pub mod simplefin;
+pub mod spending;
 pub mod sync;
 pub mod transactions;
 pub mod transfers;
 pub mod ui;
 pub mod web;
+pub mod worth;
 
 /// Unix seconds, UTC.
 pub fn now() -> i64 {

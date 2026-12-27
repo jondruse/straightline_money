@@ -16,6 +16,7 @@ use crate::{
     money::{Currency, Money},
     recurring::{Item, State},
     transactions::FLOW,
+    worth,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,10 +124,7 @@ pub async fn load(
     today: Date,
     until: Date,
 ) -> Result<Vec<Account>> {
-    let balances: Vec<(i64, String)> =
-        sqlx::query_as("SELECT account_id, MAX(day) FROM balances GROUP BY account_id")
-            .fetch_all(db)
-            .await?;
+    let held = worth::load(db).await?;
     let mut query = QueryBuilder::<Sqlite>::new(
         "SELECT t.id, t.account_id, t.day, t.amount, t.description, t.recurring_id,
              t.is_transfer, o.kind IS 'credit_card' AS to_card, ",
@@ -155,13 +153,14 @@ pub async fn load(
     let mut found = Vec::new();
     for (place, account) in listed.into_iter().enumerate() {
         let rows = by_account.remove(&account.id).unwrap_or_default();
-        let balance = balances.iter().find(|b| b.0 == account.id);
-        let since: Date = balance.context("a balance has no day")?.1.parse()?;
-        let newer = rows.iter().filter(|(day, _)| *day > since);
-        let opening = newer.fold(account.balance.map_or(0, |b| b.minor), |sum, (_, row)| {
-            sum.saturating_add(row.amount)
-        });
-        let newest = rows.last().map_or(since, |(day, _)| since.max(*day));
+        let held = held.iter().find(|a| a.id == account.id);
+        let since = held.and_then(worth::Account::balance_day);
+        let since = since.context("a balance has no day")?;
+        // A bank's own balance is only as new as the bank says.
+        let newest = match rows.last() {
+            Some((day, _)) if !account.connected => since.max(*day),
+            _ => since,
+        };
         let known = if days_between(newest, today) <= FRESH_DAYS {
             today
         } else {
@@ -213,7 +212,7 @@ pub async fn load(
             kind: account.kind,
             currency: account.currency,
             known,
-            opening,
+            opening: account.balance.map_or(0, |b| b.minor),
             moves,
             received: regular.received,
             everyday: if window >= EVERYDAY_LEAST {

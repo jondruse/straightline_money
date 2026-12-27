@@ -6,7 +6,7 @@ use sqlx::{SqliteConnection, SqlitePool};
 
 use crate::{
     money::{Currency, Money},
-    now, recurring, transfers,
+    now, recurring, transfers, worth,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +30,11 @@ impl Kind {
         Self::Property,
         Self::Other,
     ];
+
+    /// Whether people think of what they owe, and not of what is there.
+    pub fn is_debt(self) -> bool {
+        matches!(self, Self::CreditCard | Self::Loan | Self::Mortgage)
+    }
 
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|k| k.name() == name)
@@ -126,17 +131,20 @@ pub struct Listed {
     pub tracked: bool,
     /// Whether a provider keeps it up to date.
     pub connected: bool,
+    /// Whether no provider ever sent it.
+    pub by_hand: bool,
 }
 
 impl Listed {
+    /// Whether it was added by hand and nothing depends on it.
+    pub fn can_delete(&self) -> bool {
+        self.by_hand && self.transactions == 0
+    }
+
     pub fn is_kind(&self, kind: &Kind) -> bool {
         self.kind == *kind
     }
 }
-
-/// What an account holds. Banks don't agree on the sign of a loan, so a loan is always a debt.
-const BALANCE: &str = "CASE WHEN accounts.kind IN ('loan', 'mortgage')
-    THEN -abs(balances.amount) ELSE balances.amount END";
 
 /// The accounts that count, oldest first.
 pub async fn list(db: &SqlitePool) -> Result<Vec<Listed>> {
@@ -154,26 +162,25 @@ pub async fn list_all(db: &SqlitePool) -> Result<Vec<Listed>> {
         String,
         String,
         i64,
-        Option<i64>,
+        bool,
         bool,
         bool,
     );
-    let mut query = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+    let held = worth::load(db).await?;
+    let rows: Vec<Row> = sqlx::query_as(
         "SELECT id, name, institution, kind, currency,
              (SELECT COUNT(*) FROM transactions
                  WHERE account_id = accounts.id AND gone_at IS NULL),
-             (SELECT ",
-    );
-    query.push(BALANCE).push(
-        " FROM balances WHERE account_id = accounts.id ORDER BY day DESC LIMIT 1),
-             tracked, connection_id IS NOT NULL
+             tracked, connection_id IS NOT NULL, provider IS NULL
          FROM accounts ORDER BY id",
-    );
-    let rows: Vec<Row> = query.build_query_as().fetch_all(db).await?;
+    )
+    .fetch_all(db)
+    .await?;
     rows.into_iter()
         .map(
-            |(id, name, institution, kind, code, transactions, minor, tracked, connected)| {
+            |(id, name, institution, kind, code, transactions, tracked, connected, by_hand)| {
                 let currency = code.parse()?;
+                let held = held.iter().find(|h| h.id == id);
                 Ok(Listed {
                     id,
                     name,
@@ -181,9 +188,12 @@ pub async fn list_all(db: &SqlitePool) -> Result<Vec<Listed>> {
                     kind: Kind::from_name(&kind).context("an account has an unknown kind")?,
                     currency,
                     transactions,
-                    balance: minor.map(|m| Money::new(m, currency)),
+                    balance: held
+                        .and_then(worth::Account::latest)
+                        .map(|m| Money::new(m, currency)),
                     tracked,
                     connected,
+                    by_hand,
                 })
             },
         )
@@ -249,20 +259,47 @@ pub async fn set_balance(
     Ok(())
 }
 
-/// What the household owned minus what it owed at the end of a day, for each currency.
-/// Each account counts with its latest balance up to then.
-pub async fn net_worth(db: &SqlitePool, day: Date) -> Result<Vec<Money>> {
-    let mut query = sqlx::QueryBuilder::<sqlx::Sqlite>::new("SELECT SUM(");
-    query.push(BALANCE).push(
-        "), balances.currency
-         FROM accounts JOIN balances ON balances.account_id = accounts.id
-         WHERE accounts.tracked = 1 AND balances.day = (
-             SELECT MAX(day) FROM balances WHERE account_id = accounts.id AND day <= ",
-    );
-    query.push_bind(day.to_string());
-    query.push(") GROUP BY balances.currency ORDER BY balances.currency");
-    let rows: Vec<(i64, String)> = query.build_query_as().fetch_all(db).await?;
-    rows.into_iter()
-        .map(|(minor, code)| Ok(Money::new(minor, code.parse()?)))
-        .collect()
+/// Records a balance that a person entered, unless a provider keeps the account up to date.
+pub async fn enter_balance(db: &SqlitePool, id: i64, day: Date, balance: Money) -> Result<bool> {
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    if is_connected(&mut tx, id).await? {
+        return Ok(false);
+    }
+    set_balance(&mut tx, id, day, balance).await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// Takes back a balance, unless a provider keeps the account up to date.
+pub async fn remove_balance(db: &SqlitePool, id: i64, day: Date) -> sqlx::Result<()> {
+    sqlx::query(
+        "DELETE FROM balances WHERE account_id = ? AND day = ?
+             AND account_id IN (SELECT id FROM accounts WHERE connection_id IS NULL)",
+    )
+    .bind(id)
+    .bind(day.to_string())
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+pub async fn rename(db: &SqlitePool, id: i64, name: &str) -> sqlx::Result<()> {
+    sqlx::query("UPDATE accounts SET name = ? WHERE id = ?")
+        .bind(name)
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Deletes an account that was added by hand. One with transactions stays.
+pub async fn delete(db: &SqlitePool, id: i64) -> sqlx::Result<bool> {
+    let done = sqlx::query(
+        "DELETE FROM accounts WHERE id = ? AND provider IS NULL AND connection_id IS NULL
+             AND NOT EXISTS (SELECT 1 FROM transactions WHERE account_id = accounts.id)",
+    )
+    .bind(id)
+    .execute(db)
+    .await?;
+    Ok(done.rows_affected() > 0)
 }

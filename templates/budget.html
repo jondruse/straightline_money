@@ -65,6 +65,15 @@
     {% else %}
     <section class="card padded"><p>There was no budget in {{ budget.month.strftime("%B") }}, so this only shows what you spent.</p></section>
     {% endif %}
+    <details class="card explain"{% if budget.number.is_none() %} open{% endif %}><summary>How budgets work</summary>
+      <p>Instead of a limit for every category, you watch one number.</p>
+      <dl>
+        <dt>Fixed</dt><dd>Your bills and subscriptions. Straightline finds these and fills them in.</dd>
+        <dt>Occasional</dt><dd>Trips, gifts and the like. You set a bit aside each month, and what you don’t spend carries over.</dd>
+        <dt>Flexible</dt><dd>Everything else, such as groceries, dining and shopping. You pick one amount for the month, and this page shows what’s left of it.</dd>
+      </dl>
+      <p>The same amount applies each month until you change it. Moves between your own accounts and card payments don’t count as spending.</p>
+    </details>
   </aside>
 </div>
 {% endblock %}

@@ -1,0 +1,51 @@
+{% extends "app.html" %}
+{% block title %}Spending{% endblock %}
+{% block at_spending %} class="on" aria-current="page"{% endblock %}
+{% block tab_more %} aria-current="page"{% endblock %}
+{% block main %}
+<header class="page-head with-action"><div><h1>{% if let Some((_, name, _)) = only %}{{ name }}{% else %}Spending{% endif %}</h1></div>
+  {% if let Some((which, _, _)) = only %}<div class="actions"><a class="btn" href="/transactions?category={{ which }}&amp;month={{ key(month) }}">Transactions</a><a class="btn" href="/spending?month={{ key(month) }}">All spending</a></div>{% endif %}</header>
+{% if is_empty %}
+<section class="card padded nothing list"><h2>Nothing to show yet</h2><p>Your spending shows up here by month and category once your transactions are in.</p><div><a class="btn" href="/import">Import a file</a></div></section>
+{% else %}
+<section class="card padded" aria-labelledby="total">
+  <div class="cost flat"><div><h2 id="total">{{ month.strftime("%B %Y") }}{% if is_this_month() %} so far{% endif %}</h2><p><b>{{ crate::ui::whole(spent) }}</b></p>{% if let Some(words) = change %}<span class="help">{{ words }}</span>{% endif %}</div>{% if let Some(usual) = usual %}<span class="help">Usually {{ crate::ui::whole(*usual) }} a month</span>{% endif %}</div>
+  <div class="chart light">
+    <svg class="chart-ticks" aria-hidden="true">{% for (y, words) in chart.ticks %}<text x="100%" y="{{ y }}" dy="4" text-anchor="end">{{ words }}</text>{% endfor %}</svg>
+    <svg class="chart-plot bars" role="group" aria-label="Spending by month">
+      {% for (y, _) in chart.ticks %}<line class="chart-rule" x1="0" x2="100%" y1="{{ y }}" y2="{{ y }}"/>{% endfor %}
+      <svg width="100%" height="100%">{% for m in months %}{% let bar = chart.bars[loop.index0] %}<a href="{{ link(m.start) }}" aria-label="{{ m.start.strftime("%B %Y") }}, {{ crate::ui::whole(m.spent) }}"{% if m.start == month %} aria-current="true"{% endif %}><title>{{ m.start.strftime("%B %Y") }}: {{ crate::ui::whole(m.spent) }}</title><rect class="bar-space" x="{{ bar.0 }}" y="0" width="28" height="100%" transform="translate(-14)"/><rect class="bar-fill" x="{{ bar.0 }}" y="{{ bar.1 }}" width="18" height="110%" rx="4" transform="translate(-9)"/></a>{% endfor %}</svg>
+    </svg>
+    <div class="chart-months">{% for m in months %}<span{% if m.start == month %} class="on"{% endif %}>{{ m.start.strftime("%b") }}</span>{% endfor %}</div>
+  </div>
+  <details><summary>See the numbers</summary>
+    <div class="scroll"><table class="plan"><thead><tr><th scope="col">Month</th>{% if only.is_none() %}<th scope="col">Came in</th>{% endif %}<th scope="col">Spent</th>{% if only.is_none() %}<th scope="col">Left</th>{% endif %}</tr></thead>
+      <tbody>{% for m in months.iter().rev() %}<tr><th scope="row"><a href="{{ link(m.start) }}">{{ m.start.strftime("%b %Y") }}</a></th>{% if only.is_none() %}<td>{{ m.came_in }}</td>{% endif %}<td>{{ m.spent }}</td>{% if only.is_none() %}<td>{{ m.left() }}</td>{% endif %}</tr>{% endfor %}</tbody></table></div>
+  </details>
+</section>
+{% if only.is_none() %}
+<div class="two number-first">
+  <section class="card clip" aria-labelledby="categories">
+    <div class="group-head"><h2 id="categories">Where it went</h2></div>
+    {% for l in lines %}
+    <a class="row" href="/spending?month={{ key(month) }}&amp;category={{ l.key }}">
+      <span class="look look-{{ l.look }}">{{ crate::ui::icon(l.look, 18, 2.0) }}</span>
+      <span class="row-words"><span>{{ l.name }}</span><progress class="thin" max="100" value="{{ l.share }}" aria-label="Part of the month">{{ l.share }}%</progress><small>{% if l.share == 0 %}Under 1%{% else %}{{ l.share }}%{% endif %}{% if let Some(words) = l.change %}. {{ words }}{% endif %}</small></span>
+      <span class="sum">{{ l.spent }}</span>
+    </a>
+    {% endfor %}
+    {% if lines.is_empty() %}<p class="card-foot help">Nothing spent{% if is_this_month() %} yet{% endif %}.</p>{% endif %}
+  </section>
+  <aside class="column">
+    <section class="ink padded">
+      {% let left = self.left() %}
+      <div class="total"><span class="ink-label">{% if left.minor < 0 %}Spent more than came in{% else if is_this_month() %}Left over so far{% else %}Left over{% endif %}</span><b>{{ crate::ui::whole(left.size()) }}</b></div>
+      <div class="figure"><span>Came in</span><strong>{{ came_in }}</strong></div>
+      <div class="figure"><span>Spent</span><strong>{{ spent }}</strong></div>
+      <p class="ink-note">Moves between your own accounts and card payments don’t count.</p>
+    </section>
+  </aside>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

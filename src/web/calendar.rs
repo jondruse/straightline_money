@@ -13,10 +13,12 @@ use serde::Deserialize;
 use super::{
     AppState, Csrf, Me, Result, Token,
     address::{Address, Reach},
+    chart::{self, Plot},
     pages::{self, Shell, today},
     render,
 };
 use crate::{
+    accounts::{self, Kind},
     budget,
     cycles::days_between,
     feed as feeds,
@@ -108,6 +110,8 @@ struct Page {
     choices: Vec<(i64, String)>,
     ahead: i64,
     feed: Option<Feed>,
+    /// Checking and savings accounts without a balance, by ID and name.
+    unknown: Vec<(i64, String)>,
 }
 
 impl Page {
@@ -127,6 +131,16 @@ impl Page {
         shown.collect()
     }
 
+    /// For people who can't see the chart.
+    fn forecast_words(&self, chart: &Chart) -> String {
+        let (now, end) = (ui::whole(chart.now), ui::whole(chart.end.1));
+        let day = chart.end.0.strftime("%B %-d");
+        format!(
+            "{} goes from {now} today to about {end} on {day}",
+            chart.name
+        )
+    }
+
     /// The address of another month, with the same forecast.
     fn month_link(&self, month: &Date) -> String {
         let account = self
@@ -144,21 +158,14 @@ impl Page {
     }
 }
 
-/// The balance of one account over time, drawn from 0 to 1000 across and 0 to 200 down.
+/// The balance of one account over time.
 struct Chart {
     account: i64,
     name: String,
     now: Money,
     end: (Date, Money),
     lowest: (Date, Money),
-    line: String,
-    area: String,
-    /// Where the lowest point is, in percent.
-    dot: (String, String),
-    /// Where the lines behind it are, in percent, and their amounts.
-    ticks: Vec<(String, String)>,
-    /// Each day and its balance, for the script that shows them.
-    points: String,
+    plot: Plot,
     middle: Date,
     /// The days when something happens, what, the change, and what is left.
     rows: Vec<(Date, String, Money, Money)>,
@@ -169,45 +176,19 @@ struct Chart {
 
 impl Chart {
     fn new(account: &Account, today: Date, end: Date) -> Option<Self> {
-        let mut days = account.days(today, end);
-        for (_, minor) in &mut days {
-            *minor = (*minor).clamp(-MOST, MOST);
-        }
+        let days = account.days(today, end);
         let (first, last) = (*days.first()?, *days.last()?);
-        let lowest = *days.iter().min_by_key(|(_, minor)| *minor)?;
-        let place = days.iter().position(|d| *d == lowest)?;
-        let top = days.iter().map(|d| d.1).max()?.max(0);
-        let bottom = lowest.1.min(0);
-        let unit = 10_i64.pow(account.currency.decimals());
-        let step = step(top.saturating_sub(bottom), unit);
-        // Room for whole steps, so that the lines behind it mean something.
-        let top = top.saturating_add(step - 1).div_euclid(step) * step;
-        let top = if top == bottom { step } else { top };
-        let bottom = bottom.div_euclid(step) * step;
-        // Only for drawing, so rounding is fine here.
-        let share = |minor: i64| (top - minor) as f64 / (top - bottom) as f64;
-        let x = |n: usize| n as f64 / (days.len().max(2) - 1) as f64;
-        let mut line = String::new();
-        for (n, (_, minor)) in days.iter().enumerate() {
-            let letter = if n == 0 { 'M' } else { 'L' };
-            line += &format!("{letter}{:.1} {:.1}", x(n) * 1000.0, share(*minor) * 200.0);
-        }
-        let zero = share(0) * 200.0;
-        let area = format!("{line}L1000 {zero:.1}L0 {zero:.1}Z");
-        let percent = |part: f64| format!("{:.2}%", part * 100.0);
-        let ticks = (0..=(top - bottom) / step).map(|n| {
-            let minor = bottom + n * step;
-            (percent(share(minor)), ui::whole(account.money(minor)))
-        });
-        let points: Vec<String> = days
+        let lowest = account.lowest(today, end)?;
+        let marked = days.iter().position(|d| *d == lowest)?;
+        let points: Vec<(String, i64)> = days
             .iter()
             .map(|(day, minor)| {
-                let words = [
-                    day.strftime("%B %-d").to_string(),
-                    ui::whole(account.money(minor)),
-                    percent(share(*minor)),
-                ];
-                words.join("|")
+                let words = if *day == today {
+                    "Today".to_owned()
+                } else {
+                    day.strftime("On %B %-d").to_string()
+                };
+                (words, *minor)
             })
             .collect();
 
@@ -233,33 +214,12 @@ impl Chart {
             now: account.money(first.1),
             end: (last.0, account.money(last.1)),
             lowest: (lowest.0, account.money(lowest.1)),
-            dot: (percent(x(place)), percent(share(lowest.1))),
-            line,
-            area,
-            ticks: ticks.collect(),
-            points: points.join(";"),
+            plot: chart::plot(account.currency, &points, &[], marked, true),
             middle: days[days.len() / 2].0,
             rows,
             a_day: account.a_day(),
             old: (account.known < today).then_some(account.known),
         })
-    }
-}
-
-/// More than anyone has, and small enough to draw.
-const MOST: i64 = 1_000_000_000_000_000;
-
-/// A round amount that divides a range into two to five parts.
-fn step(range: i64, unit: i64) -> i64 {
-    let mut step = unit;
-    loop {
-        for times in [1, 2, 5] {
-            let step = step.saturating_mul(times);
-            if step.saturating_mul(4) >= range {
-                return step;
-            }
-        }
-        step = step.saturating_mul(10);
     }
 }
 
@@ -290,7 +250,7 @@ pub async fn page(
 
     let ahead = if asked.ahead == "3" { 3 } else { 1 };
     let end = today.saturating_add(ahead.months());
-    let accounts = forecast::load(&app.db, &items, today, end.max(month_end)).await?;
+    let forecasts = forecast::load(&app.db, &items, today, end.max(month_end)).await?;
 
     let mut entries = Vec::new();
     for item in &items {
@@ -312,7 +272,7 @@ pub async fn page(
             entries.extend(due.map(|d| make(d, item.price(), When::Due)));
         }
     }
-    for account in &accounts {
+    for account in &forecasts {
         let expected = account.moves.iter().filter(|m| m.reason == Reason::Income);
         let all = account.received.iter().chain(expected);
         for m in all.filter(|m| (month..=month_end).contains(&m.day)) {
@@ -341,8 +301,8 @@ pub async fn page(
         }
     });
 
-    let chosen = accounts.iter().find(|a| a.id.to_string() == asked.account);
-    let chosen = chosen.or(accounts.first());
+    let chosen = forecasts.iter().find(|a| a.id.to_string() == asked.account);
+    let chosen = chosen.or(forecasts.first());
     let feed = feeds::token(&app.db, me.id).await?.map(|token| {
         let address = Address::of(&app.config, &headers);
         let link = format!("{}/feeds/{token}.ics", address.url);
@@ -353,7 +313,10 @@ pub async fn page(
             reach: address.reach,
         }
     });
+    let mut unknown = accounts::list(&app.db).await?;
+    unknown.retain(|a| a.balance.is_none() && matches!(a.kind, Kind::Checking | Kind::Savings));
     render(Page {
+        unknown: unknown.into_iter().map(|a| (a.id, a.name)).collect(),
         shell: Shell::load(&app, &headers, csrf).await?,
         today,
         month,
@@ -361,7 +324,7 @@ pub async fn page(
         next: (month < last).then(|| month.saturating_add(1.month())),
         cells: cells.collect(),
         chart: chosen.and_then(|a| Chart::new(a, today, end)),
-        choices: accounts.iter().map(|a| (a.id, a.name.clone())).collect(),
+        choices: forecasts.iter().map(|a| (a.id, a.name.clone())).collect(),
         entries,
         ahead,
         feed,
@@ -388,17 +351,4 @@ pub async fn feed(State(app): AppState, Path(file): Path<String>) -> Result {
     let text = feeds::write(&items, today(), Timestamp::now());
     let headers = [(header::CONTENT_TYPE, "text/calendar; charset=utf-8")];
     Ok((headers, text).into_response())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn steps_are_round_amounts() {
-        assert_eq!(step(648_022, 100), 200_000);
-        assert_eq!(step(40_000, 100), 10_000);
-        assert_eq!(step(0, 100), 100);
-        assert_eq!(step(2 * MOST, 100), MOST / 2);
-    }
 }

@@ -18,6 +18,7 @@ use crate::{
     accounts::{self, Kind, Listed},
     money::Money,
     sync::{self, Outcome, Problem, Status},
+    worth::{self, GROUPS},
 };
 
 const PAGE: &str = "/accounts";
@@ -29,14 +30,6 @@ struct Group {
     total: Option<Money>,
     accounts: Vec<Listed>,
 }
-
-const GROUPS: [(&str, &[Kind]); 5] = [
-    ("Cash", &[Kind::Checking, Kind::Savings]),
-    ("Credit cards", &[Kind::CreditCard]),
-    ("Loans", &[Kind::Loan, Kind::Mortgage]),
-    ("Property", &[Kind::Property]),
-    ("Other", &[Kind::Other]),
-];
 
 /// One color in a bar, in thousandths of its width.
 struct Slice {
@@ -70,10 +63,7 @@ fn groups(all: Vec<Listed>) -> Vec<Group> {
         })
         .collect();
     for account in all {
-        let place = GROUPS.iter().position(|(_, k)| k.contains(&account.kind));
-        groups[place.unwrap_or(GROUPS.len() - 1)]
-            .accounts
-            .push(account);
+        groups[worth::group(account.kind)].accounts.push(account);
     }
     for group in &mut groups {
         let counted = group.accounts.iter().filter(|a| a.tracked);
@@ -87,7 +77,7 @@ fn groups(all: Vec<Listed>) -> Vec<Group> {
     groups
 }
 
-fn worth(groups: &[Group]) -> Option<Worth> {
+fn net_worth(groups: &[Group]) -> Option<Worth> {
     let all = || {
         let tracked = groups
             .iter()
@@ -179,7 +169,7 @@ pub async fn page(
     let groups = groups(all);
     render(AccountsPage {
         shell: Shell::load(&app, &headers, csrf).await?,
-        worth: worth(&groups),
+        worth: net_worth(&groups),
         groups,
         connections: sync::statuses(&app.db).await?,
         from_files,

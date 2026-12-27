@@ -7,7 +7,7 @@ use sqlx::SqlitePool;
 use crate::{
     cycles::days_between,
     money::{Currency, Money},
-    now,
+    now, worth,
 };
 
 /// How far back the pace looks, and how much history it needs.
@@ -139,11 +139,15 @@ pub async fn load(db: &SqlitePool, today: Date) -> Result<Vec<Goal>> {
     )
     .fetch_all(db)
     .await?;
+    let held = worth::load(db).await?;
     let start = today.saturating_sub(PACE_DAYS.days());
     let mut goals = Vec::with_capacity(rows.len());
     for (id, name, currency, target, by_day, account_id, account) in rows {
         let (saved, pace) = match account_id {
-            Some(account) => from_balances(db, account, start).await?,
+            Some(account) => {
+                let held = held.iter().find(|a| a.id == account);
+                from_balances(held, start, today)
+            }
             None => from_entries(db, id, start, today).await?,
         };
         goals.push(Goal {
@@ -164,27 +168,16 @@ pub async fn load(db: &SqlitePool, today: Date) -> Result<Vec<Goal>> {
     Ok(goals)
 }
 
-async fn from_balances(db: &SqlitePool, account: i64, start: Date) -> Result<(i64, Option<i64>)> {
-    let latest: Option<(String, i64)> = sqlx::query_as(
-        "SELECT day, amount FROM balances WHERE account_id = ? ORDER BY day DESC LIMIT 1",
-    )
-    .bind(account)
-    .fetch_optional(db)
-    .await?;
-    let Some((last_day, saved)) = latest else {
-        return Ok((0, None));
+fn from_balances(account: Option<&worth::Account>, start: Date, today: Date) -> (i64, Option<i64>) {
+    let Some((account, saved)) = account.and_then(|a| Some((a, a.latest()?))) else {
+        return (0, None);
     };
-    // The last balance before the start, or else the first one there is.
-    let (day, before): (String, i64) = sqlx::query_as(
-        "SELECT day, amount FROM balances WHERE account_id = ?1
-         ORDER BY day > ?2, CASE WHEN day <= ?2 THEN day END DESC, day LIMIT 1",
-    )
-    .bind(account)
-    .bind(start.to_string())
-    .fetch_one(db)
-    .await?;
-    let days = days_between(day.parse()?, last_day.parse()?);
-    Ok((saved, pace(saved.saturating_sub(before), days)))
+    // From the last thing known before the start, or else the first thing there is.
+    let from = account.known_by(start).or(account.since());
+    let to = account.known_by(today);
+    let before = from.and_then(|day| account.on(day)).unwrap_or(saved);
+    let days = from.zip(to).map_or(0, |(from, to)| days_between(from, to));
+    (saved, pace(saved.saturating_sub(before), days))
 }
 
 async fn from_entries(
