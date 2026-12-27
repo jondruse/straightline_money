@@ -7,8 +7,8 @@
 {% block tab_plan %} aria-current="page"{% endblock %}
 {% block main %}
 {% if needs_someone %}<a class="note attention" href="/accounts">{{ crate::ui::icon("alert", 18, 2.2) }}<span>A bank connection needs you</span><b>See what to do</b></a>{% endif %}
-<header class="page-head with-action"><div><h1>{% if !is_now() %}Earlier plan{% else if now.by_pay %}Plan until payday{% else %}Plan for this month{% endif %}</h1><span>{{ now.start.strftime("%B %-d") }} to {{ now.end.strftime("%B %-d") }}{% if !is_now() %}, {{ now.end.year() }}{% endif %}</span></div>
-  <div class="actions">{% if let Some(day) = before %}<a class="btn" href="/plan?from={{ day }}">Earlier</a>{% endif %}{% if let Some(day) = after %}<a class="btn" href="/plan?from={{ day }}">Later</a>{% endif %}</div></header>
+<header class="page-head with-action"><div><h1>{% if is_now() %}{% if now.by_pay %}Plan until payday{% else %}Plan for this month{% endif %}{% else if now.by_pay %}Earlier pay period{% else %}Earlier month{% endif %}</h1><span>{% if is_now() %}{% if now.by_pay %}Current pay period, {% endif %}{% endif %}{{ days() }}</span></div>
+  <nav class="periods" aria-label="{% if now.by_pay %}Pay periods{% else %}Months{% endif %}">{% if let Some(p) = before %}<a class="btn" rel="prev" href="/plan?from={{ p.start }}">{{ crate::ui::icon("back", 18, 2.2) }}<span><small>{{ p.label }}</small>{{ p.days }}</span></a>{% endif %}{% if let Some(p) = after %}<a class="btn after" rel="next" href="/plan?from={{ p.start }}"><span><small>{{ p.label }}</small>{{ p.days }}</span>{{ crate::ui::icon("next", 18, 2.2) }}</a>{% endif %}</nav></header>
 <div class="two number-first plan-page" id="plan" hx-target="#plan" hx-select="#plan" hx-swap="outerHTML">
   <div class="flow">
     <section class="card start{% if !is_now() %} one{% endif %}" aria-label="Balance and income">

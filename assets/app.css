@@ -639,6 +639,11 @@ label.check-row, .check-row label { cursor: pointer; }
 .choices { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* Plan */
+.periods { display: flex; gap: 10px; }
+.periods .btn { justify-content: flex-start; height: 54px; padding: 0 16px 0 12px; line-height: 1.25; text-align: left; font-variant-numeric: tabular-nums; }
+.periods .after { justify-content: flex-end; padding: 0 12px 0 16px; text-align: right; }
+.periods .btn span { display: flex; flex-direction: column; font-size: 15px; color: var(--text); }
+.periods small { font-size: 12px; font-weight: 500; color: var(--muted); }
 .flow { container: flow / inline-size; display: flex; flex-direction: column; min-width: 0; }
 .plan-sum { position: sticky; top: 24px; }
 .plan-bar { display: none; }
@@ -773,6 +778,9 @@ label.check-row, .check-row label { cursor: pointer; }
   .tabs a[aria-current] { color: var(--blue); font-weight: 600; }
   .entries .chip, .tag { display: none; }
   .big-sum { font-size: 32px; }
+  .periods { width: 100%; gap: 8px; }
+  .periods .btn { flex: 1 1 auto; gap: 4px; padding: 0 10px 0 6px; }
+  .periods .after { padding: 0 6px 0 10px; }
   .content:has(> .plan-page) { padding-bottom: 184px; }
   .plan-page > .plan-sum { display: none; }
   .plan-bar { position: fixed; z-index: 1; left: 0; right: 0; bottom: calc(61px + max(8px, env(safe-area-inset-bottom))); display: block; background: var(--ink); color: #fff; }

@@ -25,6 +25,12 @@ Type an amount, or use the buttons to change it by 25. Straightline saves it imm
 
 Your amounts stay the same for the next plans until you change them. To go back to the usual amount, make the field empty.
 
+## See other pay periods
+
+The buttons at the top of the page open the pay period before or after the one that you see. Each button shows the first and last day of its pay period. If Straightline does not know your payday yet, the buttons show months.
+
+You can change only the plan for the current pay period.
+
 ## How the amount is calculated
 
 1. Start with the income that arrived since the last payday.
@@ -37,7 +43,7 @@ The result is the amount that is safe to spend. If your checking accounts do not
 
 ## Bills & Recurring
 
-This group contains the [recurring payments](recurring-payments.md) from each account and card. The page shows the days that have a payment that is not paid yet. Scroll to the side to see more days. An earlier plan shows the payments that were paid.
+This group contains the [recurring payments](recurring-payments.md) from each account and card. The page shows the days that have a payment that is not paid yet. Scroll to the side to see more days. An earlier pay period shows the payments that were paid.
 
 Some amounts are different each time. For these, Straightline uses the average of the last four charges.
 

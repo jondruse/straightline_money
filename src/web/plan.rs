@@ -18,7 +18,7 @@ use super::{
 use crate::{
     cycles::days_between,
     money::{Currency, Money},
-    plan::{self, Allocated, Card, CardPlan, Fund, Pace, Payoff, Period, Plan, When},
+    plan::{self, Allocated, Card, CardPlan, Days, Fund, Pace, Payoff, Period, Plan, When},
     sync, ui,
 };
 
@@ -146,6 +146,25 @@ fn near(day: Date, today: Date) -> String {
     let is_far = days_between(today, day).abs() > 300;
     day.strftime(if is_far { "%b %-d, %Y" } else { "%b %-d" })
         .to_string()
+}
+
+/// "Dec 1 – 14" or "Dec 23 – Jan 5", with the year if it's most of a year ago.
+fn span((start, end): Days, today: Date) -> String {
+    let is_one_month = start.first_of_month() == end.first_of_month();
+    let last = end.strftime(if is_one_month { "%-d" } else { "%b %-d" });
+    let year = if days_between(end, today) > 300 {
+        end.strftime(", %Y").to_string()
+    } else {
+        String::new()
+    };
+    format!("{} – {last}{year}", start.strftime("%b %-d"))
+}
+
+/// A button to another period.
+struct Neighbor {
+    start: Date,
+    label: &'static str,
+    days: String,
 }
 
 /// An amount that people can change.
@@ -394,8 +413,8 @@ struct Page {
     needs_someone: bool,
     today: Date,
     now: Period,
-    before: Option<Date>,
-    after: Option<Date>,
+    before: Option<Neighbor>,
+    after: Option<Neighbor>,
     old: Option<Date>,
     cards: Vec<CardView>,
     funds: Vec<FundView>,
@@ -406,6 +425,11 @@ struct Page {
 impl Page {
     fn is_now(&self) -> bool {
         self.after.is_none()
+    }
+
+    /// "Dec 23 – Jan 5"
+    fn days(&self) -> String {
+        span((self.now.start, self.now.end), self.today)
     }
 
     /// The days with something to pay. For an earlier plan, the days when it was paid.
@@ -472,6 +496,18 @@ async fn show(
     let today = today();
     let plan = Plan::load(&app.db, today).await?;
     let (now, before, after) = plan.from(asked.from.parse().ok());
+    let is_next_now = after.is_some_and(|(start, _)| start == plan.now().start);
+    let neighbor = |days: Days, label| Neighbor {
+        start: days.0,
+        label,
+        days: span(days, today),
+    };
+    let (previous, next) = match (now.by_pay, is_next_now) {
+        (true, true) => ("Previous pay period", "Current pay period"),
+        (true, false) => ("Previous pay period", "Next pay period"),
+        (false, true) => ("Previous month", "This month"),
+        (false, false) => ("Previous month", "Next month"),
+    };
     let connections = sync::statuses(&app.db).await?;
     let typed_ref = typed.as_ref();
     let cards = now.cards.iter();
@@ -492,8 +528,8 @@ async fn show(
             Stepper::new("saving".into(), "This paycheck", &now, saving, most).or_typed(typed_ref)
         }),
         now,
-        before,
-        after,
+        before: before.map(|days| neighbor(days, previous)),
+        after: after.map(|days| neighbor(days, next)),
         old: plan.old(),
     };
     if typed.is_some() {

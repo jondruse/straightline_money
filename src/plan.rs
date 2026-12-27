@@ -288,6 +288,9 @@ impl Fund {
     }
 }
 
+/// A first and a last day.
+pub type Days = (Date, Date);
+
 /// From one payday until the day before the next.
 pub struct Period {
     pub currency: Currency,
@@ -611,16 +614,28 @@ impl Plan {
         self.period(self.starts.len() - 1)
     }
 
-    /// The period that starts on a day, with its neighbors. The latest one if none does.
-    pub fn from(&self, start: Option<Date>) -> (Period, Option<Date>, Option<Date>) {
+    /// The period that starts on a day, with the first and last days of its neighbors. The latest
+    /// one if none does.
+    pub fn from(&self, start: Option<Date>) -> (Period, Option<Days>, Option<Days>) {
         let place = self.starts.iter().position(|day| Some(*day) == start);
         let place = place.unwrap_or(self.starts.len() - 1);
-        let before = place.checked_sub(1).map(|p| self.starts[p]);
-        (
-            self.period(place),
-            before,
-            self.starts.get(place + 1).copied(),
-        )
+        let days = |place: usize| {
+            let start = self.starts.get(place)?;
+            Some((*start, self.end(place)))
+        };
+        let before = place.checked_sub(1).and_then(days);
+        (self.period(place), before, days(place + 1))
+    }
+
+    /// The last day of a period.
+    fn end(&self, place: usize) -> Date {
+        let next = self.starts.get(place + 1).copied();
+        match next.or(self.next_pay) {
+            // Until late pay arrives, the period goes on.
+            Some(day) if next.is_none() => day.saturating_sub(1.day()).max(self.today),
+            Some(day) => day.saturating_sub(1.day()),
+            None => self.starts[place].last_of_month(),
+        }
     }
 
     /// The newest day that the accounts have news from, if that's not today.
@@ -644,14 +659,8 @@ impl Plan {
 
     fn period(&self, place: usize) -> Period {
         let start = self.starts[place];
-        let next = self.starts.get(place + 1).copied();
-        let is_now = next.is_none();
-        let end = match next.or(self.next_pay) {
-            // Until late pay arrives, the period goes on.
-            Some(day) if is_now => day.saturating_sub(1.day()).max(self.today),
-            Some(day) => day.saturating_sub(1.day()),
-            None => start.last_of_month(),
-        };
+        let is_now = place + 1 == self.starts.len();
+        let end = self.end(place);
         let mine = || {
             let rows = self.rows.iter();
             rows.filter(move |r| (start..=end).contains(&r.day))
@@ -708,7 +717,7 @@ impl Plan {
             start,
             end,
             by_pay: self.by_pay,
-            next_pay: next.or(self.next_pay),
+            next_pay: self.starts.get(place + 1).copied().or(self.next_pay),
             next_income: self.next_income.filter(|_| is_now),
             accounts: self
                 .counted

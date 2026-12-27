@@ -168,7 +168,11 @@ async fn pay_is_planned_until_the_next_payday() {
         (before.start, before.end),
         (date(2026, 12, 4), date(2026, 12, 17))
     );
-    assert_eq!((earlier, later), (Some(date(2026, 11, 20)), Some(pay)));
+    let days = (date(2026, 11, 20), date(2026, 12, 3));
+    assert_eq!(
+        (earlier, later),
+        (Some(days), Some((pay, date(2026, 12, 31))))
+    );
     assert_eq!(before.total_spent(), 9_999);
 
     // Until late pay arrives, the period goes on.
@@ -346,7 +350,13 @@ async fn home_and_the_plan_page_agree() {
     assert!(home.contains("$2,950"));
     let page = jon.get("/plan").await.body;
     assert!(page.contains("Everything is paid until payday") && page.contains("$2,950"));
-    assert!(page.contains("Earlier") && !page.contains("Later</a>"));
+    assert!(page.contains("Current pay period, ") && page.contains("Previous pay period"));
+    assert!(!page.contains("rel=\"next\""));
+    let (now, before, _) = load(db, today).await.from(None);
+    let before = before.unwrap().0;
+    let earlier = jon.get(&format!("/plan?from={before}")).await.body;
+    assert!(earlier.contains("<small>Current pay period</small>"));
+    assert!(earlier.contains(&now.start.strftime("</small>%b %-d – ").to_string()));
     for odd in ["1999-01-01", "9999-12-31", "x", ""] {
         let page = jon.get(&format!("/plan?from={odd}")).await;
         assert_eq!(page.status, StatusCode::OK, "{odd}");
