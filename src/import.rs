@@ -9,7 +9,7 @@ use anyhow::{Context, Result, ensure};
 use jiff::civil::Date;
 use sqlx::{SqliteConnection, SqlitePool};
 
-use crate::{accounts, categories, money::Money, now, transfers};
+use crate::{accounts, categories, money::Money, now, recurring, transfers};
 
 /// How long a bank may take to post a pending transaction.
 const DAYS_TO_POST: i64 = 10;
@@ -128,6 +128,7 @@ pub async fn import_in(
     }
     categories::sort(db, Some(account_id)).await?;
     transfers::find(db).await?;
+    recurring::refresh(db).await?;
     if let Some((day, amount)) = *balance
         && (source.updates || !accounts::is_connected(db, account_id).await?)
     {

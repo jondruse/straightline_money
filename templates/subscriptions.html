@@ -1,0 +1,114 @@
+{% extends "app.html" %}
+{% block title %}Subscriptions{% endblock %}
+{% block at_subscriptions %} class="on" aria-current="page"{% endblock %}
+{% block tab_subscriptions %} aria-current="page"{% endblock %}
+{% macro seen(ids, flag, day, label) %}<form method="post" action="/subscriptions/seen"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><input type="hidden" name="id" value="{{ ids }}"><input type="hidden" name="flag" value="{{ flag }}"><input type="hidden" name="day" value="{{ day }}"><button class="btn">{{ label }}</button></form>{% endmacro %}
+{% block main %}
+{% if fresh %}
+<header class="lead"><h1>{% if let Some(c) = cost %}You have {{ crate::ui::counted(c.count, "subscription") }}{% else %}We found some bills{% endif %}</h1><p>We found these in your transactions. Switch off anything that isn’t one.</p></header>
+{% else %}
+<header class="page-head with-action"><div><h1>Subscriptions</h1></div><a class="btn" href="/subscriptions/new">{{ crate::ui::icon("plus", 18, 1.9) }}Add one</a></header>
+{% endif %}
+{% if sections.is_empty() && unsure.is_empty() && cancelled.is_empty() %}
+<section class="card padded nothing list"><h2>Nothing that repeats yet</h2>
+  <p>{% if has_accounts %}Subscriptions and bills show up here once they have charged you a few times.{% else %}Subscriptions and bills show up here once your transactions are in.{% endif %}</p>
+  <div>{% if has_accounts %}<a class="btn" href="/import">Import older history</a>{% else %}<a class="btn pri mid" href="/connect">Connect your banks</a>{% endif %}</div></section>
+{% else %}
+<div class="two" id="subscriptions">
+  <div class="column">
+    {% if !news.is_empty() || !overlaps.is_empty() %}
+    <section class="card clip" aria-labelledby="news">
+      <div class="group-head"><h2 id="news">Worth a look</h2></div>
+      {% for (i, flag) in news %}
+      <div class="row news">
+        <span class="look look-{{ i.look() }}">{{ crate::ui::icon(i.look(), 18, 2.0) }}</span>
+        {% match flag %}
+        {% when Flag::WentUp { from, to, day } %}
+        <span class="row-words"><span>{{ i.name }} went up</span><small>{{ i.money(*from) }} to {{ i.money(*to) }}, on {{ day.strftime("%B %-d") }}</small></span>
+        <div class="actions">{% call seen(i.id, flag.name(), day, "Keep it") %}{% endcall %}<a class="btn" href="/subscriptions/{{ i.id }}#cancel">How to cancel</a></div>
+        {% when Flag::New { day } %}
+        <span class="row-words"><span>{{ i.name }} is new</span><small>{{ i.price() }} {{ i.every.unit() }}, since {{ day.strftime("%B %-d") }}</small></span>
+        <div class="actions">{% call seen(i.id, flag.name(), day, "Keep it") %}{% endcall %}<a class="btn" href="/subscriptions/{{ i.id }}#cancel">How to cancel</a></div>
+        {% when Flag::Missed { day } %}
+        <span class="row-words"><span>{{ i.name }} didn’t charge you</span><small>It was due on {{ day.strftime("%B %-d") }}. It may have ended, or the payment failed.</small></span>
+        <div class="actions">{% call seen(i.id, flag.name(), day, "Still have it") %}{% endcall %}<form method="post" action="/subscriptions/{{ i.id }}/cancel"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn">It ended</button></form></div>
+        {% when Flag::StillCharged { day, cents } %}
+        <span class="row-words"><span>{{ i.name }} charged you after you cancelled</span><small>{{ i.money(*cents) }} on {{ day.strftime("%B %-d") }}</small></span>
+        <div class="actions">{% call seen(i.id, flag.name(), day, "That’s fine") %}{% endcall %}<a class="btn" href="/subscriptions/{{ i.id }}#cancel">What to do</a></div>
+        {% when Flag::TrialEnds { day } %}
+        <span class="row-words"><span>Your free trial of {{ i.name }} ends {% if crate::ui::same(day, today) %}today{% else %}on {{ day.strftime("%B %-d") }}{% endif %}</span><small>Then it’s {{ i.price() }} {{ i.every.unit() }}.</small></span>
+        <div class="actions">{% call seen(i.id, flag.name(), day, "Keep it") %}{% endcall %}<a class="btn" href="/subscriptions/{{ i.id }}#cancel">How to cancel</a></div>
+        {% when Flag::Renews { day } %}
+        <span class="row-words"><span>{{ i.name }} renews {% if crate::ui::same(day, today) %}today{% else %}on {{ day.strftime("%B %-d") }}{% endif %}</span><small>{{ i.price() }} for another year</small></span>
+        <div class="actions">{% call seen(i.id, flag.name(), day, "Keep it") %}{% endcall %}<a class="btn" href="/subscriptions/{{ i.id }}#cancel">How to cancel</a></div>
+        {% endmatch %}
+      </div>
+      {% endfor %}
+      {% for o in overlaps %}
+      <div class="row news">
+        <span class="look look-{{ o.items[0].look() }}">{{ crate::ui::icon(o.items[0].look(), 18, 2.0) }}</span>
+        <span class="row-words">{% if o.service.is_some() %}<span>You pay for {{ o.items.len() }} that may do the same</span>{% else %}<span>You may be paying for {{ o.items[0].name }} twice</span>{% endif %}<small>{% for i in o.items %}{% if !loop.first %}, {% endif %}<a href="/subscriptions/{{ i.id }}">{{ i.name }}</a> at {{ i.price() }} {{ i.every.unit() }}{% if o.service.is_none() %}{% if let Some(a) = i.account %} from {{ a.1 }}{% endif %}{% endif %}{% endfor %}</small></span>
+        <div class="actions">{% call seen(o.ids(), "overlap", "", "Keep them") %}{% endcall %}</div>
+      </div>
+      {% endfor %}
+    </section>
+    {% endif %}
+    {% for s in sections %}
+    <section class="card clip">
+      {% if sections.len() > 1 || !fresh %}<div class="group-head"><h2>{{ s.title }}</h2>{% if s.is_bills() %}{% if let Some(c) = bills %}<span>{{ crate::ui::whole(c.a_month) }} a month</span>{% endif %}{% endif %}</div>{% endif %}
+      {% for i in s.items %}
+      <div class="row{% if !i.is_active() %} off{% endif %}">
+        <span class="look look-{{ i.look() }}">{{ crate::ui::icon(i.look(), 18, 2.0) }}</span>
+        <a class="row-words" href="/subscriptions/{{ i.id }}"><span>{{ i.name }}</span><small>{{ i.every.label() }}{% if let Some(day) = i.next(today) %}, next on {{ day.strftime("%b %-d") }}{% endif %}</small></a>
+        {% if i.is_active() %}{% if let Some(up) = i.risen(today) %}<span class="badge warn rise">{{ crate::ui::icon("up", 13, 2.4) }}Up {{ up }}</span>{% endif %}{% endif %}
+        <span class="sum">{{ i.price() }}</span>
+        <form method="post" action="/subscriptions/{{ i.id }}/track" hx-post="/subscriptions/{{ i.id }}/track" hx-trigger="change" hx-target="#subscriptions" hx-select="#subscriptions" hx-swap="outerHTML"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><input class="sw" id="track-{{ i.id }}" type="checkbox" role="switch" name="tracked" value="yes" aria-label="Track {{ i.name }}"{% if i.is_active() %} checked{% endif %}><noscript><button class="btn">Save</button></noscript></form>
+      </div>
+      {% endfor %}
+    </section>
+    {% endfor %}
+    {% if !unsure.is_empty() %}
+    <section class="card clip" aria-labelledby="unsure">
+      <div class="group-head"><h2 id="unsure">{% if unsure.len() == 1 %}We’re not sure about this one{% else %}We’re not sure about these{% endif %}</h2></div>
+      {% for i in unsure %}
+      <div class="row maybe">
+        <span class="look look-{{ i.look() }}">{{ crate::ui::icon(i.look(), 18, 2.0) }}</span>
+        <a class="row-words" href="/subscriptions/{{ i.id }}"><span>{{ i.name }}, about {{ crate::ui::whole(i.amount()) }} {{ i.every.unit() }}</span><small>{% if i.varies() %}The amount keeps changing, so it may just be a habit.{% else %}The day keeps changing, so it may just be a habit.{% endif %}</small></a>
+        <form class="actions" method="post" action="/subscriptions/{{ i.id }}/track"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn">Just a habit</button><button class="btn" name="tracked" value="yes">Track it</button></form>
+      </div>
+      {% endfor %}
+    </section>
+    {% endif %}
+    {% if !cancelled.is_empty() %}
+    <section class="card clip" aria-labelledby="cancelled">
+      <div class="group-head"><h2 id="cancelled">Cancelled</h2></div>
+      {% for i in cancelled %}
+      <a class="row off" href="/subscriptions/{{ i.id }}"><span class="look look-{{ i.look() }}">{{ crate::ui::icon(i.look(), 18, 2.0) }}</span><span class="row-words"><span>{{ i.name }}</span>{% if let Some(day) = i.cancelled_on %}<small>On {{ day.strftime("%B %-d, %Y") }}</small>{% endif %}</span><span class="sum">{{ i.price() }}</span></a>
+      {% endfor %}
+    </section>
+    {% endif %}
+    {% if let Some(days) = history %}
+    <section class="card row maybe"><span class="tile">{{ crate::ui::icon("file", 20, 2.0) }}</span><span class="row-words"><span>Looking for yearly ones?</span><small>Your transactions go back {{ days }} days, so some yearly charges are missing. A file from your bank fills them in.</small></span><a class="btn" href="/import">Import a file</a></section>
+    {% endif %}
+  </div>
+  <aside class="column">
+    {% if let Some(c) = cost %}
+    <section class="ink padded" aria-live="polite">
+      <div class="total"><span class="ink-label">You pay for {{ crate::ui::counted(c.count, "subscription") }}</span><b>{{ crate::ui::whole(c.a_month) }} <small>a month</small></b></div>
+      <div class="figure"><span>Over a year</span><strong>{{ crate::ui::whole(c.a_year) }}</strong></div>
+      {% if c.left_out > 0 %}<p class="ink-note">{{ c.left_out }} in another currency not included.</p>{% endif %}
+    </section>
+    {% endif %}
+    <section class="card padded" aria-labelledby="when">
+      <div><h2 id="when">When they charge</h2><span class="help">The next five weeks</span></div>
+      <div class="weeks"><b>S</b><b>M</b><b>T</b><b>W</b><b>T</b><b>F</b><b>S</b>
+        {% for d in weeks %}<div class="{% if d.date < today %}past{% else if d.date == today %}is-today{% endif %}">{{ d.label() }}{% for (look, name) in d.due %}<span class="look tiny look-{{ look }}" role="img" aria-label="{{ name }}" title="{{ name }}">{{ crate::ui::icon(look, 12, 2.0) }}</span>{% endfor %}</div>{% endfor %}
+      </div>
+    </section>
+  </aside>
+</div>
+{% if fresh %}
+<div class="footer"><a class="btn" href="/subscriptions/new">Add one by hand</a><form method="post" action="/subscriptions/confirm"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn pri mid">Track these{{ crate::ui::icon("arrow", 18, 2.2) }}</button></form></div>
+{% endif %}
+{% endif %}
+{% endblock %}

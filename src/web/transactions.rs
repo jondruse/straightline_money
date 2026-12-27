@@ -145,7 +145,7 @@ fn address(filter: &Filter, page: usize) -> String {
 
 /// Where to go after a change. Only pages of this app, whatever the form says.
 pub fn safe_back(back: &str) -> &str {
-    let ours = [PAGE, "/categories"].iter().any(|page| {
+    let ours = [PAGE, "/categories", "/subscriptions"].iter().any(|page| {
         back.strip_prefix(page)
             .is_some_and(|rest| rest.is_empty() || rest.starts_with(['?', '/']))
     });

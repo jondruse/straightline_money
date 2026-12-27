@@ -1,0 +1,530 @@
+mod common;
+
+use axum::http::StatusCode;
+use common::{Browser, Server};
+use jiff::{
+    ToSpan,
+    civil::{Date, date},
+};
+use sqlx::SqlitePool;
+use straightline::{
+    accounts::{self, Kind as AccountKind, NewAccount},
+    categories,
+    cycles::Every,
+    demo,
+    import::{self, Incoming, Source, Statement},
+    money::{Currency, Money},
+    recurring::{self, Flag, Item, Kind, State},
+    transactions::{self, Decision, Filter},
+};
+
+const TODAY: Date = date(2026, 12, 26);
+
+fn ago(days: i64) -> Date {
+    TODAY.saturating_sub(days.days())
+}
+
+async fn account(db: &SqlitePool, name: &str) -> i64 {
+    let new = NewAccount {
+        name,
+        institution: None,
+        kind: AccountKind::CreditCard,
+        currency: Currency::USD,
+        provider: None,
+    };
+    accounts::add(&mut db.acquire().await.unwrap(), &new)
+        .await
+        .unwrap()
+}
+
+/// Saves charges: how many days ago, how many cents, and the payee.
+async fn charge(db: &SqlitePool, account: i64, charges: &[(i64, i64, &str)]) {
+    let make = |(days, cents, payee): &(i64, i64, &str)| {
+        let id = format!("{days} {cents} {payee}");
+        Incoming {
+            provider_id: id.clone(),
+            day: ago(*days),
+            amount: Money::usd(-cents),
+            description: (*payee).into(),
+            pending: false,
+            category: None,
+            raw: id,
+        }
+    };
+    let statement = Statement {
+        source: Source {
+            name: "test",
+            updates: true,
+        },
+        transactions: charges.iter().map(make).collect(),
+        balance: None,
+        complete_since: None,
+    };
+    import::import(db, account, &statement).await.unwrap();
+}
+
+async fn all(db: &SqlitePool) -> Vec<Item> {
+    recurring::load(db).await.unwrap()
+}
+
+async fn one(db: &SqlitePool, name: &str) -> Item {
+    let mut items = all(db).await;
+    items.retain(|i| i.name == name);
+    assert_eq!(items.len(), 1, "{name}");
+    items.pop().unwrap()
+}
+
+fn flags(item: &Item) -> Vec<Flag> {
+    item.flags(TODAY)
+}
+
+/// A purchase every few days, so that the account has news up to today.
+const COFFEE: [(i64, i64, &str); 4] = [
+    (100, 310, "A CAFE"),
+    (61, 1275, "B DINER"),
+    (17, 2210, "C BOOKS"),
+    (0, 505, "D SNACKS"),
+];
+
+#[tokio::test]
+async fn finds_what_the_design_shows_in_the_demo() {
+    let server = Server::start().await;
+    let db = &server.app.db;
+    demo::fill(db, TODAY).await.unwrap();
+    let items = all(db).await;
+    let lines = |kind, state| {
+        let mine = items.iter().filter(|i| i.kind == kind && i.state == state);
+        let mut lines: Vec<String> = mine
+            .map(|i| {
+                let next = i.next(TODAY).map(|d| d.strftime("%b %-d").to_string());
+                let next = next.unwrap_or_default();
+                format!("{} {} {} {next}", i.name, i.every.name(), i.price())
+            })
+            .collect();
+        lines.sort();
+        lines
+    };
+    assert_eq!(
+        lines(Kind::Subscription, State::Active),
+        [
+            "Cloud Locker month $9.99 Jan 14",
+            "Ironworks Gym month $45.00 Jan 2",
+            "News Daily week $4.00 Dec 30",
+            "PlayPort month $14.99 Jan 19",
+            "StreamBox month $17.99 Jan 23",
+            "Tunewave Family month $16.99 Jan 8",
+        ]
+    );
+    let bills = lines(Kind::Bill, State::Active);
+    let names: Vec<&str> = bills
+        .iter()
+        .map(|b| b.split(" month").next().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "City Water",
+            "Electric",
+            "Home Loan Payment",
+            "Internet",
+            "Little Oaks Childcare",
+            "Prairie Mutual Insurance",
+        ]
+    );
+    let unsure: Vec<&str> = items
+        .iter()
+        .filter(|i| i.state == State::Unsure)
+        .map(|i| i.name.as_str())
+        .collect();
+    assert_eq!(unsure, ["Corner Coffee"]);
+    let cost = recurring::cost(&items, Kind::Subscription).unwrap();
+    assert_eq!(cost.a_month, Money::usd(12_229));
+    assert_eq!(cost.a_year, Money::usd(146_752));
+    // The only news is the price of StreamBox.
+    let news: Vec<Flag> = items.iter().flat_map(flags).collect();
+    let up = Flag::WentUp {
+        from: 1_599,
+        to: 1_799,
+        day: ago(3),
+    };
+    assert_eq!(news, [up]);
+    assert_eq!(recurring::attention(&items, TODAY), 1);
+}
+
+#[tokio::test]
+async fn finds_yearly_and_quarterly_ones_in_older_history() {
+    let server = Server::start().await;
+    let db = &server.app.db;
+    let card = account(db, "Card").await;
+    charge(db, card, &COFFEE).await;
+    charge(
+        db,
+        card,
+        &[
+            (715, 9_900, "PENCIL CLUB 0119"),
+            (350, 11_900, "PENCIL CLUB 0120"),
+            (190, 3_000, "PEST PATROL"),
+            (99, 3_000, "PEST PATROL"),
+            (8, 3_000, "PEST PATROL"),
+        ],
+    )
+    .await;
+    let club = one(db, "Pencil Club").await;
+    assert_eq!((club.every, club.state), (Every::Year, State::Active));
+    let day = club.next(TODAY).unwrap();
+    assert_eq!(flags(&club), [Flag::Renews { day }]);
+    assert_eq!(club.a_month(), Money::usd(992));
+    assert_eq!(club.prices().len(), 2);
+    assert_eq!(one(db, "Pest Patrol").await.every, Every::Quarter);
+}
+
+#[tokio::test]
+async fn tells_two_services_from_one_payee_apart() {
+    let server = Server::start().await;
+    let db = &server.app.db;
+    let (first, second) = (account(db, "First").await, account(db, "Second").await);
+    charge(db, first, &COFFEE).await;
+    let shop = |days, cents| (days, cents, "FRUITSTORE BILL");
+    charge(
+        db,
+        first,
+        &[
+            shop(65, 299),
+            shop(50, 999),
+            shop(35, 299),
+            shop(20, 999),
+            shop(4, 299),
+        ],
+    )
+    .await;
+    // The same service on two cards.
+    for card in [first, second] {
+        let offset = if card == first { 0 } else { 12 };
+        let tune = |days: i64| (days + offset, 1_099, "SPOTIFY");
+        charge(db, card, &[tune(66), tune(35), tune(5)]).await;
+    }
+    let items = all(db).await;
+    let mut found: Vec<(&str, i64, usize)> = items
+        .iter()
+        .map(|i| (i.name.as_str(), i.cents(), i.charges.len()))
+        .collect();
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            ("Fruitstore Bill", 299, 3),
+            ("Fruitstore Bill", 999, 2),
+            ("Spotify", 1_099, 3),
+            ("Spotify", 1_099, 3),
+        ]
+    );
+    let overlaps = recurring::overlaps(&items);
+    assert_eq!(overlaps.len(), 1);
+    assert_eq!(overlaps[0].service, None);
+}
+
+#[tokio::test]
+async fn flags_new_missed_and_similar_ones() {
+    let server = Server::start().await;
+    let db = &server.app.db;
+    let card = account(db, "Card").await;
+    charge(db, card, &COFFEE).await;
+    charge(
+        db,
+        card,
+        &[
+            // Started lately.
+            (40, 799, "DROPBOX"),
+            (10, 799, "DROPBOX"),
+            // Should have come 16 days ago.
+            (106, 500, "SEED BOX"),
+            (76, 500, "SEED BOX"),
+            (46, 500, "SEED BOX"),
+            (110, 299, "ICLOUD"),
+            (80, 299, "ICLOUD"),
+            (50, 299, "ICLOUD"),
+            (20, 299, "ICLOUD"),
+        ],
+    )
+    .await;
+    assert_eq!(
+        flags(&one(db, "Dropbox").await),
+        [Flag::New { day: ago(40) }]
+    );
+    let seeds = one(db, "Seed Box").await;
+    assert!(matches!(flags(&seeds)[..], [Flag::Missed { .. }]));
+    assert_eq!(seeds.next(TODAY), None);
+    let items = all(db).await;
+    let overlaps = recurring::overlaps(&items);
+    assert_eq!(overlaps[0].service, Some("cloud"));
+
+    // Once dealt with, they don't come back. A third one brings up the overlap again.
+    for item in &items {
+        recurring::mark_seen(db, item.id, "overlap", "")
+            .await
+            .unwrap();
+        for flag in flags(item) {
+            let day = flag.day().to_string();
+            recurring::mark_seen(db, item.id, flag.name(), &day)
+                .await
+                .unwrap();
+        }
+    }
+    assert_eq!(recurring::attention(&all(db).await, TODAY), 0);
+    charge(db, card, &[(42, 199, "PCLOUD"), (12, 199, "PCLOUD")]).await;
+    let items = all(db).await;
+    assert_eq!(recurring::overlaps(&items)[0].items.len(), 3);
+}
+
+#[tokio::test]
+async fn a_file_that_ends_early_does_not_mean_a_missed_charge() {
+    let server = Server::start().await;
+    let db = &server.app.db;
+    let card = account(db, "Card").await;
+    charge(
+        db,
+        card,
+        &[
+            (130, 500, "SEED BOX"),
+            (100, 500, "SEED BOX"),
+            (72, 500, "SEED BOX"),
+            (70, 90, "GUM"),
+        ],
+    )
+    .await;
+    let seeds = one(db, "Seed Box").await;
+    assert_eq!(flags(&seeds), []);
+    assert!(seeds.next(TODAY).unwrap() >= TODAY);
+}
+
+#[tokio::test]
+async fn charges_after_cancelling_are_flagged() {
+    let server = Server::start().await;
+    let db = &server.app.db;
+    let card = account(db, "Card").await;
+    charge(db, card, &COFFEE).await;
+    let gym = |days| (days, 4_500, "IRONWORKS GYM");
+    charge(db, card, &[gym(70), gym(40)]).await;
+    let id = one(db, "Ironworks Gym").await.id;
+    recurring::cancel(db, id, ago(30)).await.unwrap();
+    let items = all(db).await;
+    assert_eq!(flags(&items[0]), []);
+    assert!(recurring::cost(&items, Kind::Subscription).is_none());
+    charge(db, card, &[gym(9)]).await;
+    let flag = Flag::StillCharged {
+        day: ago(9),
+        cents: 4_500,
+    };
+    assert_eq!(flags(&one(db, "Ironworks Gym").await), [flag]);
+}
+
+#[tokio::test]
+async fn what_people_decide_stays() {
+    let server = Server::start().await;
+    let db = &server.app.db;
+    let card = account(db, "Card").await;
+    charge(db, card, &COFFEE).await;
+    let club = |days, cents| (days, cents, "SOCK CLUB");
+    charge(db, card, &[club(70, 900), club(40, 900)]).await;
+    let id = one(db, "Sock Club").await.id;
+    recurring::track(db, id, false).await.unwrap();
+    // Neither a new charge nor a new price brings it back.
+    charge(db, card, &[club(10, 1_100), club(25, 4_000)]).await;
+    let sock = one(db, "Sock Club").await;
+    assert_eq!((sock.id, sock.state), (id, State::Dismissed));
+    // The other purchase isn't part of it.
+    assert_eq!(sock.charges.len(), 3);
+    assert_eq!(flags(&sock), []);
+    recurring::track(db, id, true).await.unwrap();
+    let sock = one(db, "Sock Club").await;
+    assert_eq!(sock.price(), "$11.00");
+    assert!(matches!(flags(&sock)[0], Flag::WentUp { from: 900, .. }));
+
+    // Something undecided goes away with its charges.
+    charge(
+        db,
+        card,
+        &[
+            (66, 200, "TEA BOX"),
+            (36, 200, "TEA BOX"),
+            (6, 200, "TEA BOX"),
+        ],
+    )
+    .await;
+    let filter = Filter {
+        q: "TEA BOX".into(),
+        ..Default::default()
+    };
+    for t in transactions::list(db, &filter).await.unwrap() {
+        transactions::decide(db, t.id, Decision::Transfer)
+            .await
+            .unwrap();
+    }
+    assert!(all(db).await.iter().all(|i| i.name != "Tea Box"));
+}
+
+async fn add(jon: &mut Browser, fields: &[(&str, &str)]) -> String {
+    let page = jon
+        .submit("/subscriptions/new", "/subscriptions", fields)
+        .await;
+    page.location().to_owned()
+}
+
+#[tokio::test]
+async fn people_can_add_a_trial_and_its_charges_find_it() {
+    let server = Server::start().await;
+    let db = &server.app.db;
+    let mut jon = server.ready().await;
+    let card = account(db, "Card").await;
+    let trial = straightline_today().saturating_add(5.days());
+    let trial_day = trial.to_string();
+    let fields = [
+        ("name", "Paint Pals"),
+        ("kind", "subscription"),
+        ("every", "year"),
+        ("amount", "$59.00"),
+        ("payee", "PNTPLS"),
+        ("trial", trial_day.as_str()),
+        ("url", "https://paint.example/cancel"),
+        ("notes", "Sam's <b>idea</b>"),
+        ("owner", "1"),
+    ];
+    let path = add(&mut jon, &fields).await;
+    let item = one(db, "Paint Pals").await;
+    assert_eq!(item.owner.as_ref().unwrap().1, "Jon");
+    let today = straightline_today();
+    assert_eq!(item.next(today), Some(trial));
+    assert_eq!(item.flags(today), [Flag::TrialEnds { day: trial }]);
+    let page = jon.get("/subscriptions").await;
+    assert!(page.body.contains("Your free trial of Paint Pals ends"));
+    let page = jon.get(&path).await;
+    assert!(page.body.contains("https://paint.example/cancel"));
+    assert!(page.body.contains("Sam&#39;s &#60;b&#62;idea"));
+
+    // One charge is enough, because someone said what it is.
+    charge(db, card, &[(1, 5_900, "PNTPLS.COM 8005550100")]).await;
+    assert_eq!(one(db, "Paint Pals").await.charges.len(), 1);
+
+    let delete = format!("{path}/delete");
+    jon.submit(&path, &delete, &[]).await.location();
+    assert!(all(db).await.is_empty());
+}
+
+fn straightline_today() -> Date {
+    jiff::ZonedDateTime::now().date()
+}
+
+#[tokio::test]
+async fn mistakes_in_the_form_are_explained() {
+    let server = Server::start().await;
+    let mut jon = server.ready().await;
+    for (field, value, words) in [
+        ("name", " ", "Enter a name"),
+        ("amount", "0", "Enter what it costs"),
+        ("amount", "9.999", "Enter what it costs"),
+        ("next", "soon", "Enter a day"),
+        ("trial", "9999-01-01", "Enter a day"),
+        ("url", "javascript:alert(1)", "Enter a web address"),
+    ] {
+        let mut fields = vec![("name", "Paint Pals"), ("every", "month"), ("amount", "5")];
+        fields.retain(|f| f.0 != field);
+        fields.push((field, value));
+        let page = jon
+            .submit("/subscriptions/new", "/subscriptions", &fields)
+            .await;
+        assert_eq!(page.status, StatusCode::UNPROCESSABLE_ENTITY, "{value}");
+        assert!(page.body.contains(words), "{value}");
+    }
+    assert!(all(&server.app.db).await.is_empty());
+}
+
+#[tokio::test]
+async fn the_page_can_confirm_dismiss_combine_and_cancel() {
+    let server = Server::start().await;
+    let db = &server.app.db;
+    let mut jon = server.ready().await;
+    demo::fill(db, straightline_today()).await.unwrap();
+    let page = jon.get("/subscriptions").await;
+    assert!(page.body.contains("You have 6 subscriptions"));
+    assert!(page.body.contains("$122 <small>a month"));
+    assert!(page.body.contains("Corner Coffee, about $"));
+    assert!(jon.get("/").await.body.contains("StreamBox went up"));
+
+    jon.submit("/subscriptions", "/subscriptions/confirm", &[])
+        .await
+        .location();
+    assert!(!jon.get("/subscriptions").await.body.contains("Track these"));
+    let stream = one(db, "StreamBox").await;
+    let (id, day) = (stream.id.to_string(), stream.charges[2].day.to_string());
+    let fields = [
+        ("id", id.as_str()),
+        ("flag", "went_up"),
+        ("day", &day),
+        ("back", "home"),
+    ];
+    let page = jon.submit("/", "/subscriptions/seen", &fields).await;
+    assert_eq!(page.location(), "/");
+    assert!(!jon.get("/").await.body.contains("StreamBox went up"));
+
+    let coffee = one(db, "Corner Coffee").await.id;
+    let path = format!("/subscriptions/{coffee}/track");
+    jon.submit("/subscriptions", &path, &[]).await.location();
+    assert_eq!(one(db, "Corner Coffee").await.state, State::Dismissed);
+
+    let (cloud, play) = (
+        one(db, "Cloud Locker").await.id,
+        one(db, "PlayPort").await.id,
+    );
+    let into = play.to_string();
+    let page = format!("/subscriptions/{cloud}");
+    let path = format!("{page}/merge");
+    let merged = jon.submit(&page, &path, &[("into", &into)]).await;
+    assert_eq!(merged.location(), format!("/subscriptions/{into}"));
+    assert_eq!(jon.get(&page).await.status, StatusCode::NOT_FOUND);
+
+    let page = format!("/subscriptions/{into}");
+    let path = format!("{page}/cancel");
+    jon.submit(&page, &path, &[]).await.location();
+    let page = jon.get("/subscriptions").await;
+    assert!(page.body.contains("Cancelled"));
+    // Both are found again after nothing: the import must not bring back the combined one.
+    charge(db, 1, &[(0, 100, "GUM")]).await;
+    assert!(all(db).await.iter().all(|i| i.name != "Cloud Locker"));
+}
+
+#[tokio::test]
+async fn a_category_goes_to_its_charges() {
+    let server = Server::start().await;
+    let db = &server.app.db;
+    let mut jon = server.ready().await;
+    let card = account(db, "Card").await;
+    charge(db, card, &COFFEE).await;
+    charge(
+        db,
+        card,
+        &[(41, 900, "SOCK CLUB 12"), (11, 900, "SOCK CLUB 13")],
+    )
+    .await;
+    let id = one(db, "Sock Club").await.id;
+    let known = categories::all(db).await.unwrap();
+    let shopping = known.iter().find(|c| c.look == "shopping").unwrap().id;
+    let path = format!("/subscriptions/{id}");
+    let category = shopping.to_string();
+    let fields = [
+        ("name", "Socks"),
+        ("kind", "bill"),
+        ("every", "month"),
+        ("category", category.as_str()),
+    ];
+    jon.submit(&path, &path, &fields).await.location();
+    let filter = Filter {
+        q: "SOCK CLUB".into(),
+        ..Default::default()
+    };
+    for t in transactions::list(db, &filter).await.unwrap() {
+        assert_eq!(t.category.unwrap().id, shopping);
+    }
+    // The new name and type stay after the next import.
+    charge(db, card, &[(0, 100, "GUM")]).await;
+    assert_eq!(one(db, "Socks").await.kind, Kind::Bill);
+}

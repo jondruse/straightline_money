@@ -6,13 +6,18 @@ use axum::{
     response::{Html, IntoResponse, Response},
 };
 
+use jiff::civil::Date;
 use serde::Deserialize;
 
 use super::{AppState, Csrf, Me, Result, Token, address::Address, render};
 use crate::{
     accounts::{self, Listed},
     auth::User,
-    household as people, sync,
+    household as people,
+    money::Money,
+    recurring,
+    recurring::Flag,
+    sync,
     transactions::{self, Filter, Transaction},
     ui,
 };
@@ -23,19 +28,28 @@ pub struct Shell {
     pub people: Vec<User>,
     pub names: String,
     pub host: String,
+    /// How many subscriptions and bills need a look.
+    pub attention: usize,
 }
 
 impl Shell {
     pub async fn load(app: &super::App, headers: &HeaderMap, csrf: String) -> Result<Self> {
         let people = people::users(&app.db).await?;
+        let items = recurring::load(&app.db).await?;
         let names: Vec<&str> = people.iter().map(|p| p.name.as_str()).collect();
         Ok(Self {
             csrf,
             names: ui::list_names(&names),
+            attention: recurring::attention(&items, today()),
             host: Address::of(&app.config, headers).host,
             people,
         })
     }
+}
+
+/// Today, in the server's time zone.
+pub fn today() -> Date {
+    jiff::ZonedDateTime::now().date()
 }
 
 #[derive(Template)]
@@ -49,6 +63,17 @@ struct Home {
     imported: Imported,
     recent: Vec<Transaction>,
     count: usize,
+    subscriptions: Option<recurring::Cost>,
+    /// The latest price increase that nobody has dealt with.
+    went_up: Option<Increase>,
+}
+
+struct Increase {
+    id: i64,
+    name: String,
+    from: Money,
+    to: Money,
+    day: Date,
 }
 
 /// What an import just did, for a message at the top.
@@ -70,7 +95,23 @@ pub async fn home(
     let mut recent = transactions::list(&app.db, &everything).await?;
     recent.truncate(5);
     let connections = sync::statuses(&app.db).await?;
+    let items = recurring::load(&app.db).await?;
+    let increases = items.iter().flat_map(|item| {
+        let flags = item.flags(today()).into_iter();
+        flags.filter_map(move |flag| match flag {
+            Flag::WentUp { from, to, day } => Some(Increase {
+                id: item.id,
+                name: item.name.clone(),
+                from: item.money(from),
+                to: item.money(to),
+                day,
+            }),
+            _ => None,
+        })
+    });
     render(Home {
+        went_up: increases.max_by_key(|i| i.day),
+        subscriptions: recurring::cost(&items, recurring::Kind::Subscription),
         needs_someone: connections.iter().any(sync::Status::needs_someone),
         count: transactions::totals(&app.db, &everything).await?.0,
         recent,

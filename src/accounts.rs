@@ -6,7 +6,7 @@ use sqlx::{SqliteConnection, SqlitePool};
 
 use crate::{
     money::{Currency, Money},
-    now, transfers,
+    now, recurring, transfers,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -207,6 +207,7 @@ pub async fn change(db: &SqlitePool, id: i64, kind: Kind, tracked: bool) -> sqlx
     .execute(&mut *tx)
     .await?;
     transfers::find(&mut tx).await?;
+    recurring::refresh(&mut tx).await?;
     tx.commit().await
 }
 

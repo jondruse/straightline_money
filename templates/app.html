@@ -7,6 +7,7 @@
       <a href="/"{% block at_home %}{% endblock %}>{{ crate::ui::icon("home", 18, 1.9) }}Home</a>
       <a href="/accounts"{% block at_accounts %}{% endblock %}>{{ crate::ui::icon("bank", 18, 1.9) }}Accounts</a>
       <a href="/transactions"{% block at_transactions %}{% endblock %}>{{ crate::ui::icon("transfer", 18, 1.9) }}Transactions</a>
+      <a href="/subscriptions"{% block at_subscriptions %}{% endblock %}>{{ crate::ui::icon("repeat", 18, 1.9) }}Subscriptions{% if shell.attention > 0 %}<span class="nav-count" aria-label="{{ crate::ui::counted(shell.attention, "thing") }} to look at">{{ shell.attention }}</span>{% endif %}</a>
     </nav>
     <div class="side-foot">
       <span class="help">Your server, {{ shell.host }}</span>
@@ -29,6 +30,7 @@
     <a href="/"{% block tab_home %}{% endblock %}>{{ crate::ui::icon("home", 22, 1.9) }}Home</a>
     <a href="/accounts"{% block tab_accounts %}{% endblock %}>{{ crate::ui::icon("bank", 22, 1.9) }}Accounts</a>
     <a href="/transactions"{% block tab_activity %}{% endblock %}>{{ crate::ui::icon("transfer", 22, 1.9) }}Activity</a>
+    <a href="/subscriptions"{% block tab_subscriptions %}{% endblock %}>{{ crate::ui::icon("repeat", 22, 1.9) }}Subscriptions</a>
     <a href="/categories"{% block tab_categories %}{% endblock %}>{{ crate::ui::icon("other", 22, 1.9) }}Categories</a>
   </nav>
 </div>

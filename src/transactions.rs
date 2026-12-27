@@ -8,7 +8,7 @@ use sqlx::{QueryBuilder, Row, Sqlite, SqlitePool, sqlite::SqliteRow};
 use crate::{
     categories,
     money::{Currency, Money},
-    transfers,
+    recurring, transfers,
 };
 
 /// Whether a transaction `t` in account `a` with category `c` is spending ('out'), income
@@ -282,6 +282,7 @@ pub async fn decide(db: &SqlitePool, id: i64, decision: Decision) -> sqlx::Resul
     let category = match decision {
         Decision::Transfer => {
             transfers::mark(&mut tx, id).await?;
+            recurring::refresh(&mut tx).await?;
             tx.commit().await?;
             return Ok(true);
         }
@@ -300,6 +301,7 @@ pub async fn decide(db: &SqlitePool, id: i64, decision: Decision) -> sqlx::Resul
             .await?;
     // The other half of a former transfer may belong to a different one.
     transfers::find(&mut tx).await?;
+    recurring::refresh(&mut tx).await?;
     tx.commit().await?;
     Ok(changed.rows_affected() > 0)
 }

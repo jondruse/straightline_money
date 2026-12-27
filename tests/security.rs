@@ -51,6 +51,8 @@ async fn private_pages_need_a_login() {
         "/transactions",
         "/categories",
         "/accounts",
+        "/subscriptions",
+        "/subscriptions/new",
         "/connect",
     ] {
         assert_eq!(visitor.get(path).await.location(), "/sign-in", "{path}");
@@ -218,6 +220,8 @@ async fn pages_load_nothing_from_other_sites() {
         "/import",
         "/transactions",
         "/categories",
+        "/subscriptions",
+        "/subscriptions/new",
         "/setup/household",
     ] {
         let body = jon.get(path).await.body;

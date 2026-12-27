@@ -11,6 +11,7 @@ mod categories;
 mod household;
 mod import;
 mod pages;
+mod recurring;
 mod setup;
 mod sign_in;
 mod transactions;
@@ -72,6 +73,7 @@ impl App {
         let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
         crate::categories::sort(&mut tx, None).await?;
         crate::transfers::find(&mut tx).await?;
+        crate::recurring::refresh(&mut tx).await?;
         tx.commit().await?;
         let setup_code = (!people::has_users(&db).await?).then(auth::random_code);
         Ok(Arc::new(Self {
@@ -119,6 +121,18 @@ pub fn router(app: Arc<App>) -> Router {
             "/transactions/{id}",
             get(transactions::detail).post(transactions::choose),
         )
+        .route("/subscriptions", get(recurring::page).post(recurring::add))
+        .route("/subscriptions/new", get(recurring::new_page))
+        .route("/subscriptions/confirm", post(recurring::confirm))
+        .route("/subscriptions/seen", post(recurring::seen))
+        .route(
+            "/subscriptions/{id}",
+            get(recurring::detail).post(recurring::edit),
+        )
+        .route("/subscriptions/{id}/track", post(recurring::track))
+        .route("/subscriptions/{id}/cancel", post(recurring::cancel))
+        .route("/subscriptions/{id}/merge", post(recurring::merge))
+        .route("/subscriptions/{id}/delete", post(recurring::delete))
         .route("/categories", get(categories::page).post(categories::add))
         .route("/categories/{id}/rename", post(categories::rename))
         .route("/categories/{id}/delete", post(categories::delete))

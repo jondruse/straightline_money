@@ -1,0 +1,94 @@
+{% extends "app.html" %}
+{% import "_problem.html" as p %}
+{% block title %}{% if let Some(i) = item %}{{ i.name }}{% else %}Add a subscription{% endif %}{% endblock %}
+{% block at_subscriptions %} class="on"{% endblock %}
+{% block tab_subscriptions %} aria-current="page"{% endblock %}
+{% macro option(value, label, chosen) %}<option value="{{ value }}"{% if crate::ui::same(value, chosen) %} selected{% endif %}>{{ label }}</option>{% endmacro %}
+{% macro text(id, label, value, kind, problem) %}<div class="field"><label for="{{ id }}">{{ label }}</label><input class="in" id="{{ id }}" name="{{ id }}" type="{{ kind }}" value="{{ value }}" autocomplete="off"{% if problem.is_some() %} aria-invalid="true" aria-describedby="{{ id }}-problem"{% endif %}>{% if let Some(words) = problem %}<span class="problem" id="{{ id }}-problem">{{ crate::ui::icon("alert", 14, 2.2) }}{{ words }}</span>{% endif %}</div>{% endmacro %}
+{% block main %}
+{% if item.is_none() %}<header class="lead"><h1>Add a subscription or bill</h1><p>For free trials, or anything that hasn’t charged you yet.</p></header>{% endif %}
+<div class="two">
+  <div class="column">
+    {% if let Some(i) = item %}
+    <section class="card padded">
+      <div class="detail-head"><span class="look large look-{{ i.look() }}">{{ crate::ui::icon(i.look(), 24, 2.0) }}</span><h1>{{ i.name }}</h1><span class="sum">{{ i.price() }}</span></div>
+      <dl class="facts">
+        <div><dt>A month</dt><dd>{{ i.a_month() }}</dd></div>
+        <div><dt>A year</dt><dd>{{ i.a_year() }}</dd></div>
+        {% if !i.charges.is_empty() %}<div><dt>Paid in the last year</dt><dd>{{ i.paid_since(a_year_ago()) }}</dd></div>{% endif %}
+        {% if let Some(day) = i.next(today) %}<div><dt>Next charge</dt><dd>{{ day.strftime("%B %-d, %Y") }}</dd></div>{% endif %}
+        {% if let Some(day) = i.cancelled_on %}<div><dt>Cancelled</dt><dd>{{ day.strftime("%B %-d, %Y") }}</dd></div>{% endif %}
+        {% if let Some(a) = i.account %}<div><dt>Paid from</dt><dd>{{ a.1 }}</dd></div>{% endif %}
+      </dl>
+    </section>
+    {% endif %}
+    <form class="card padded" method="post" action="/subscriptions{% if let Some(i) = item %}/{{ i.id }}{% endif %}">
+      <input type="hidden" name="csrf" value="{{ shell.csrf }}">
+      {% if item.is_some() %}<h2>Details</h2>{% endif %}
+      {% call text("name", "Name", fields.name, "text", problems.name) %}{% endcall %}
+      {% if !has_charges() %}
+      <div class="pair">{% call text("amount", "What it costs", fields.amount, "text", problems.amount) %}{% endcall %}
+        <div class="field"><label for="every">How often</label><select class="in" id="every" name="every">{% for e in Every::ALL %}{% call option(e.name(), e.label(), fields.every) %}{% endcall %}{% endfor %}</select></div></div>
+      <div class="pair">{% call text("next", "Next charge", fields.next, "date", problems.next) %}{% endcall %}
+        <div class="field"><label for="account">Paid from</label><select class="in" id="account" name="account"><option value="">Not sure</option>{% for a in accounts %}{% call option(a.id, a.name, fields.account) %}{% endcall %}{% endfor %}</select></div></div>
+      {% else %}
+      <div class="field"><label for="every">How often</label><select class="in" id="every" name="every">{% for e in Every::ALL %}{% call option(e.name(), e.label(), fields.every) %}{% endcall %}{% endfor %}</select></div>
+      {% endif %}
+      {% if item.is_none() %}<div class="field"><label for="payee">Name on your statement</label><input class="in" id="payee" name="payee" type="text" value="{{ fields.payee }}" maxlength="100" autocomplete="off"><span class="help">Charges with this in their name are added by themselves. Leave it empty to use the name above.</span></div>{% endif %}
+      <div class="pair">
+        <div class="field"><label for="kind">Type</label><select class="in" id="kind" name="kind">{% call option("subscription", "Subscription", fields.kind) %}{% endcall %}{% call option("bill", "Bill", fields.kind) %}{% endcall %}</select></div>
+        <div class="field"><label for="service">What it’s for</label><select class="in" id="service" name="service">{% if item.is_none() %}<option value="">Guess from the name</option>{% endif %}{% for (value, label) in services %}{% call option(value, label, fields.service) %}{% endcall %}{% endfor %}{% call option("other", "Something else", fields.service) %}{% endcall %}</select></div>
+      </div>
+      <div class="pair">
+        <div class="field"><label for="owner">Whose it is</label><select class="in" id="owner" name="owner"><option value="">Everyone</option>{% for person in shell.people %}{% call option(person.id, person.name, fields.owner) %}{% endcall %}{% endfor %}</select></div>
+        <div class="field"><label for="category">Category</label><select class="in" id="category" name="category"><option value="">No category</option>{% for c in categories %}{% if !c.is_income() %}{% call option(c.id, c.name, fields.category) %}{% endcall %}{% endif %}{% endfor %}</select></div>
+      </div>
+      <div class="pair">
+        {% call text("trial", "Free trial ends", fields.trial, "date", problems.trial) %}{% endcall %}
+        {% call text("url", "Where to cancel it", fields.url, "url", problems.url) %}{% endcall %}
+      </div>
+      <div class="field"><label for="notes">Notes</label><textarea class="in" id="notes" name="notes" rows="3" maxlength="2000">{{ fields.notes }}</textarea></div>
+      {% if let Some(words) = problems.notes %}{% call p::problem("notes-problem", words) %}{% endcall %}{% endif %}
+      <div class="footer"><a class="btn" href="/subscriptions">Back</a><button class="btn pri mid">Save</button></div>
+    </form>
+  </div>
+  {% if let Some(i) = item %}
+  <aside class="column">
+    {% if !i.charges.is_empty() %}
+    <section class="card" aria-labelledby="prices">
+      <div class="card-head"><h2 id="prices">{% if i.varies() %}Charges{% else %}Price history{% endif %}</h2></div>
+      {% if !i.varies() %}
+      {% for (day, price) in i.prices() %}<div class="row"><span class="row-words"><span>{{ price }}</span><small>{% if loop.last %}First seen{% else %}Since{% endif %} {{ day.strftime("%B %-d, %Y") }}</small></span></div>{% endfor %}
+      <details class="category"><summary class="row"><span class="row-words"><span>{{ crate::ui::counted(i.charges.len(), "charge") }}</span></span><span class="help">Show</span></summary>
+      {% endif %}
+      {% for c in i.charges.iter().rev().take(24) %}<a class="row" href="/transactions/{{ c.id }}?back=/subscriptions/{{ i.id }}"><span class="row-words"><span>{{ c.day.strftime("%B %-d, %Y") }}</span></span><span class="sum">{{ i.money(c.cents) }}</span></a>{% endfor %}
+      {% if !i.varies() %}</details>{% endif %}
+    </section>
+    {% endif %}
+    <section class="card padded" id="cancel" aria-labelledby="how">
+      {% if i.is_active() %}
+      <h2 id="how">How to cancel</h2>
+      {% if let Some(link) = i.cancel_url %}<p>Cancel it on their page, then mark it here.</p><div><a class="btn" href="{{ link }}" target="_blank" rel="noopener noreferrer">Open their page{{ crate::ui::icon("external", 16, 1.9) }}</a></div>
+      {% else %}<p>Straightline can’t cancel it for you. Sign in to your account with {{ i.name }} and look for billing or membership. Once you find the page, save its address under “Where to cancel it”.</p>{% endif %}
+      <p class="help">After you mark it, Straightline tells you if it charges you again.</p>
+      <form method="post" action="/subscriptions/{{ i.id }}/cancel"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn">I cancelled it</button></form>
+      {% else if i.cancelled_on.is_some() %}
+      <h2 id="how">If it still charges you</h2>
+      <p>Check that you have a confirmation, then ask {{ i.name }} for a refund. If that doesn’t work, your bank or card company can dispute the charge.</p>
+      {% if let Some(link) = i.cancel_url %}<div><a class="btn" href="{{ link }}" target="_blank" rel="noopener noreferrer">Open their page{{ crate::ui::icon("external", 16, 1.9) }}</a></div>{% endif %}
+      <form method="post" action="/subscriptions/{{ i.id }}/track"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn" name="tracked" value="yes">I still have it</button></form>
+      {% else %}
+      <h2 id="how">Not tracked</h2><p>It counts toward nothing.</p>
+      <form method="post" action="/subscriptions/{{ i.id }}/track"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn" name="tracked" value="yes">Track it</button></form>
+      {% endif %}
+    </section>
+    {% if !others.is_empty() %}
+    <section class="card padded"><h2>Same as another one?</h2>
+      <form class="stack" method="post" action="/subscriptions/{{ i.id }}/merge"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><select class="in" name="into" aria-label="The same as">{% for (id, name) in others %}<option value="{{ id }}">{{ name }}</option>{% endfor %}</select><button class="btn">Combine them</button></form>
+      <p class="help">Use this when a payee changed its name. This can’t be undone.</p></section>
+    {% endif %}
+    {% if i.by_hand %}<form method="post" action="/subscriptions/{{ i.id }}/delete"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn danger">Delete {{ i.name }}</button></form>{% endif %}
+  </aside>
+  {% endif %}
+</div>
+{% endblock %}

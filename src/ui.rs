@@ -5,6 +5,8 @@ use std::{borrow::Borrow, fmt};
 use askama::filters::HtmlSafe;
 use jiff::civil::Date;
 
+use crate::money::Money;
+
 /// A line icon from Lucide (ISC license), drawn in the text color. Icons are decoration only,
 /// so they are hidden from screen readers.
 pub struct Icon {
@@ -33,7 +35,7 @@ pub fn icon(name: &str, size: u8, stroke: f32) -> Icon {
         "shopping" => {
             r#"<path d="M16 10a4 4 0 0 1-8 0"/><path d="M3.103 6.034h17.794"/><path d="M3.4 5.467a2 2 0 0 0-.4 1.2V20a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6.667a2 2 0 0 0-.4-1.2l-2-2.667A2 2 0 0 0 17 2H7a2 2 0 0 0-1.6.8z"/>"#
         }
-        "subscriptions" => {
+        "subscriptions" | "video" => {
             r#"<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/>"#
         }
         "entertainment" => {
@@ -62,6 +64,24 @@ pub fn icon(name: &str, size: u8, stroke: f32) -> Icon {
         }
         "none" => r#"<path d="M5 12h14"/>"#,
         "search" => r#"<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>"#,
+        "repeat" => {
+            r#"<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>"#
+        }
+        "fitness" => {
+            r#"<path d="M17.596 12.768a2 2 0 1 0 2.829-2.829l-1.768-1.767a2 2 0 0 0 2.828-2.829l-2.828-2.828a2 2 0 0 0-2.829 2.828l-1.767-1.768a2 2 0 1 0-2.829 2.829z"/><path d="m2.5 21.5 1.4-1.4"/><path d="m20.1 3.9 1.4-1.4"/><path d="M5.343 21.485a2 2 0 1 0 2.829-2.828l1.767 1.768a2 2 0 1 0 2.829-2.829l-6.364-6.364a2 2 0 1 0-2.829 2.829l1.768 1.767a2 2 0 0 0-2.828 2.829z"/><path d="m9.6 14.4 4.8-4.8"/>"#
+        }
+        "news" => {
+            r#"<path d="M15 18h-5"/><path d="M18 14h-8"/><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9a2 2 0 0 1 2-2h2"/><rect width="8" height="4" x="10" y="6" rx="1"/>"#
+        }
+        "music" => {
+            r#"<path d="M21 16V3a1 1 0 0 0-1.28-.96l-10 2.917a1 1 0 0 0-.72.96V19"/><circle cx="18" cy="16" r="3"/><circle cx="6" cy="19" r="3"/>"#
+        }
+        "games" => {
+            r#"<path d="M6 11h4"/><path d="M8 9v4"/><path d="M15 12h.01"/><path d="M18 10h.01"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59l-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258q-.01-.075-.017-.151A4 4 0 0 0 17.32 5"/>"#
+        }
+        "cloud" => r#"<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9"/>"#,
+        "up" => r#"<path d="M16 7h6v6"/><path d="m22 7-8.5 8.5-5-5L2 17"/>"#,
+        "plus" => r#"<path d="M5 12h14"/><path d="M12 5v14"/>"#,
         "external" => {
             r#"<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>"#
         }
@@ -206,6 +226,16 @@ pub fn short_day(day: impl Borrow<Date>) -> String {
     }
 }
 
+/// "$122", for totals where cents are noise.
+pub fn whole(money: impl Borrow<Money>) -> String {
+    let money = *money.borrow();
+    let unit = 10_i64.pow(money.currency.decimals());
+    let minor = (money.minor.saturating_add(unit / 2)).div_euclid(unit) * unit;
+    let text = Money::new(minor, money.currency).to_string();
+    let zeros = format!(".{}", "0".repeat(money.currency.decimals() as usize));
+    text.replacen(&zeros, "", 1)
+}
+
 /// For the templates, where comparing different kinds of text is awkward.
 pub fn same(a: impl ToString, b: impl ToString) -> bool {
     a.to_string() == b.to_string()
@@ -243,6 +273,14 @@ pub fn list_names(names: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whole_amounts_are_rounded() {
+        assert_eq!(whole(Money::usd(12_229)), "$122");
+        assert_eq!(whole(Money::usd(146_750)), "$1,468");
+        let yen = Money::new(1_200, "JPY".parse().unwrap());
+        assert_eq!(whole(yen), yen.to_string());
+    }
 
     #[test]
     fn names_read_like_a_sentence() {

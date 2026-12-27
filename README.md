@@ -35,6 +35,12 @@ docker run --rm -i -v straightline_keys:/keys alpine:3.22 sh -c 'cat > /keys/str
 docker compose restart straightline
 ```
 
+## Subscriptions and bills
+
+Straightline finds charges that repeat every week, two weeks, month, three months or year, including bills with a different amount each time. Subscriptions asks you to check the list, then tells you about new ones, higher prices, missed charges, yearly renewals, services that overlap, and charges after you cancel. You can add free trials by hand.
+
+Yearly charges need more than a year of history. Banks often send only 90 days through SimpleFIN, so import an older file for those. Straightline helps you cancel, but it can't cancel anything for you.
+
 ## Settings
 
 | Variable | Default in Docker | What it is |

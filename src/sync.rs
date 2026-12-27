@@ -15,7 +15,7 @@ use crate::{
     import::{self, Statement},
     key::Key,
     money::Currency,
-    now,
+    now, recurring,
     simplefin::{self, Access, Client, Token},
     transfers,
 };
@@ -637,6 +637,11 @@ pub async fn merge(db: &SqlitePool, synced: i64, into: i64) -> Result<bool> {
         .bind(synced)
         .execute(&mut *tx)
         .await?;
+    sqlx::query("UPDATE recurring_payees SET account_id = ? WHERE account_id = ?")
+        .bind(into)
+        .bind(synced)
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("DELETE FROM accounts WHERE id = ?")
         .bind(synced)
         .execute(&mut *tx)
@@ -656,6 +661,7 @@ pub async fn merge(db: &SqlitePool, synced: i64, into: i64) -> Result<bool> {
     .execute(&mut *tx)
     .await?;
     transfers::find(&mut tx).await?;
+    recurring::refresh(&mut tx).await?;
     tx.commit().await?;
     Ok(true)
 }

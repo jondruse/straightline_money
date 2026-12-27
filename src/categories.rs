@@ -6,7 +6,7 @@
 use anyhow::Result;
 use sqlx::{Sqlite, SqliteConnection, SqliteExecutor, SqlitePool};
 
-use crate::now;
+use crate::{now, recurring};
 
 #[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow)]
 pub struct Category {
@@ -132,6 +132,8 @@ pub async fn add_rule(db: &SqlitePool, text: &str, category_id: i64) -> sqlx::Re
     }
     put_rule(&mut tx, text, category_id).await?;
     sort(&mut tx, None).await?;
+    // The category helps to tell bills from subscriptions.
+    recurring::refresh(&mut tx).await?;
     tx.commit().await?;
     Ok(true)
 }
