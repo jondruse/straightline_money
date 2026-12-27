@@ -32,7 +32,7 @@ async fn an_invited_person_joins_with_their_own_login() {
     // Both see the same household.
     for browser in [&mut jon, &mut sam] {
         let page = browser.get("/household").await;
-        assert!(page.body.contains("Jon and Sam"));
+        assert!(page.body.contains(">Jon<") && page.body.contains(">Sam<"));
         assert!(!page.body.contains("Invited"));
     }
 }

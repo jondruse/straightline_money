@@ -4,7 +4,22 @@ summary: How Straightline finds rent, bills and subscriptions, and what it tells
 keywords: subscriptions, bills, rent, trial, renewal, price increase, cancel, loan payment
 ---
 
-A recurring payment comes again after a regular time. Rent, bills and subscriptions are examples. You can see all of them on the **Recurring** page.
+A recurring payment comes again after a regular time. Rent, bills and subscriptions are examples. You can see them on the **Recurring** page.
+
+## The page
+
+The large number at the top is the cost of all recurring payments for one month. It does not include the payments for loans.
+
+The chart shows the next five weeks. Each bar is the total of the payments on that day, and a dashed line shows each payday that Straightline expects. Click a bar to see the details of its largest payment.
+
+The list has two parts: the payments before the next payday, and the payments after it. The total of the first part is the money that must still go out in the [plan](plan.md). If Straightline does not know your payday yet, the list uses the end of the month.
+
+Click a payment to see its last charges and to change it:
+
+- **Count it in my plan:** if you set this to off, the payment is not in the plan. It moves to **Not counted**, where you can set it to on again.
+- **Remind me before it’s due:** you get an [alert](alerts.md) before the payment is due.
+- **Edit:** you can change all the data that you recorded.
+- **I cancelled it:** the payment moves to **Cancelled**.
 
 ## How Straightline finds them
 
@@ -16,7 +31,7 @@ After each import and each sync, Straightline looks for charges that repeat. It 
 - Every three months
 - Yearly
 
-The amount can be different each time. If the pattern is not clear, Straightline asks you. A payment that is not clear does not count until you select **Track it**.
+The amount can be different each time. If the pattern is not clear, Straightline asks you in **Worth a look**. A payment that is not clear does not count until you select **Track it**.
 
 A yearly payment needs more than one year of history. Bank sync gives approximately 90 days. To find yearly payments, [import an older file](file-import.md).
 
@@ -24,7 +39,7 @@ You can also add a payment manually. This is useful for rent, or for a free tria
 
 ## What it tells you
 
-The page shows a message when one of these things occurs:
+**Worth a look** shows a message when one of these things occurs:
 
 | Message | When it shows |
 | --- | --- |
@@ -39,7 +54,7 @@ You can also get these messages as [alerts](alerts.md).
 
 ## What you can record
 
-You can record this data for each payment:
+Click a payment, then **Edit**. You can record this data:
 
 - The category
 - The person who uses it
@@ -47,11 +62,13 @@ You can record this data for each payment:
 - The address of the page where you can cancel it
 - Your notes
 
-To get an alert before a payment is due, set **Remind me before it’s due** to **Yes**.
-
 ## Payments for a loan
 
-A payment for a loan is on this page, and it shows the loan that it pays. In the plan, it counts with [the loan](plan.md#loans), and not in **Bills & Recurring**.
+A payment for a loan is not in the list, the chart or the cost. It counts with [the loan](plan.md#loans) in the plan. To select which payment goes to a loan, click the pencil on the loan on the **Plan** page. If a loan payment needs your attention, **Worth a look** still shows it.
+
+## If you delete an account
+
+If a payment has no charges after you [delete an account](accounts-and-net-worth.md#delete-an-account), the page does not show it. If the charges come back, for example after an import, Straightline uses your earlier choices again.
 
 ## If you cancel a payment
 
@@ -60,4 +77,5 @@ Straightline cannot cancel a payment for you. Cancel it with the company. Then s
 ## Related
 
 - [Plan until payday](plan.md)
+- Changelog: [A new look](../changelog/2026-12-27-new-look.md)
 - [Calendar and forecast](calendar-and-forecast.md)

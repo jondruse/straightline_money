@@ -10,14 +10,16 @@ use axum::{
 use serde::Deserialize;
 
 use super::{
-    App, AppState, Csrf, Me, Result, SESSION_COOKIE, Token, cookie, is_https, pages::Shell, render,
-    render_with_problems, set_session,
+    App, AppState, Csrf, Me, Result, SESSION_COOKIE, Token, cookie, is_https,
+    pages::{self, Shell},
+    render, render_with_problems, set_session,
 };
 use crate::{
     accounts,
     auth::{self, User},
     categories, db, feed, household as people, nightly, send,
     sync::{self, Status},
+    theme::{self, Theme},
     ui,
 };
 
@@ -161,6 +163,43 @@ pub async fn save_you(
         problems,
         ..page
     })
+}
+
+#[derive(Template)]
+#[template(path = "settings_look.html")]
+struct LookPage {
+    shell: Shell,
+    done: String,
+}
+
+impl LookPage {
+    /// The two lists of colors: the name of the field, the title, and the one that is chosen.
+    fn colors(&self) -> [(&'static str, &'static str, &str); 2] {
+        let theme = &self.shell.theme;
+        [
+            ("light", "Color when it’s light", &theme.light),
+            ("dark", "Color when it’s dark", &theme.dark),
+        ]
+    }
+}
+
+pub async fn look_page(
+    State(app): AppState,
+    Extension(Csrf(csrf)): Token,
+    headers: HeaderMap,
+    Query(shown): Query<Shown>,
+) -> Result {
+    render(LookPage {
+        shell: Shell::load(&app, &headers, csrf).await?,
+        done: shown.done,
+    })
+}
+
+pub async fn save_look(State(app): AppState, Extension(me): Me, Form(look): Form<Theme>) -> Result {
+    if !theme::choose(&app.db, me.id, &look).await? {
+        return Ok(pages::stale_form());
+    }
+    Ok(Redirect::to("/settings/look?done=saved").into_response())
 }
 
 /// Has no `Debug`, so the passwords can't be logged by accident.

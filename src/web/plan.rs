@@ -13,14 +13,19 @@ use serde::Deserialize;
 use super::{
     App, AppState, Csrf, Result, Token,
     pages::{self, Shell, today},
-    render, render_with_problems, typed_amount,
+    render, render_with_problems,
+    runway::Runway,
+    typed_amount,
 };
 use crate::{
     accounts::{self, Kind, NewAccount},
     cycles::days_between,
     loans,
     money::{Currency, Money},
-    plan::{self, Allocated, Card, CardPlan, Days, Fund, Loan, Pace, Payoff, Period, Plan, When},
+    plan::{
+        self, Allocated, Card, CardPlan, Days, Fund, Loan, Pace, Payoff, Period, Plan, Property,
+        When,
+    },
     recurring::{self, Item},
     sync, ui,
 };
@@ -29,8 +34,6 @@ const PAGE: &str = "/plan";
 const AMOUNT: &str = "Enter an amount, such as 200.";
 /// What the plus and minus buttons change, in whole dollars, euros and so on.
 const STEP: i64 = 25;
-/// How many payments to show before the rest is only a sum.
-const INCOME_ROWS: usize = 3;
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -248,12 +251,10 @@ struct CardView {
     id: i64,
     name: String,
     balance: Option<Money>,
-    /// How the balance changed, and whether that's good.
-    trend: Option<(String, bool)>,
     rate: Option<String>,
     bought: Money,
     minimum: Option<Money>,
-    minimum_words: String,
+    minimum_label: String,
     counts_minimum: bool,
     /// Nothing if there is no older balance to pay down.
     extra: Option<Stepper>,
@@ -270,12 +271,12 @@ impl CardView {
     fn new(card: &Card, now: &Period, today: Date, edit: &str, typed: Option<&Typed>) -> Self {
         let day = |day: Date| near(day, today);
         let counts_minimum = card.minimum() > 0;
-        let minimum_words = match (card.plan.minimum, card.due) {
-            (None, _) => "Not held back until you add it".into(),
-            _ if !card.has_older() => "Nothing owed from before".into(),
-            (_, None) => "Not held back until you add its due day".into(),
-            (_, Some(due)) if card.is_due_now => format!("Due {}", day(due)),
-            (_, Some(due)) => format!("Due {}, so it waits for the next plan", day(due)),
+        let minimum_label = match (card.plan.minimum, card.due) {
+            (None, _) => "Minimum".into(),
+            _ if !card.has_older() => "Minimum, nothing owed from before".into(),
+            (_, None) => "Minimum, not held back without its due day".into(),
+            (_, Some(due)) if card.is_due_now => format!("Minimum, due {}", day(due)),
+            (_, Some(due)) => format!("Next plan, due {}", day(due)),
         };
         let pace = match card.payoff(now.start, now.every()) {
             _ if !card.has_older() => None,
@@ -334,11 +335,10 @@ impl CardView {
             id: card.id,
             name: card.name.clone(),
             balance: card.owed.map(|minor| now.money(minor)),
-            trend: card.trend.map(|trend| trend_words(trend, now, today)),
             rate: card.plan.rate.map(rate_words),
             bought: now.money(card.bought),
             minimum: card.plan.minimum.map(|minor| now.money(minor)),
-            minimum_words,
+            minimum_label,
             counts_minimum,
             extra: card.has_older().then(|| extra.or_typed(typed)),
             planned_extra: now.money(card.extra()),
@@ -357,19 +357,18 @@ struct LoanView {
     is_line: bool,
     is_mortgage: bool,
     balance: Option<Money>,
-    trend: Option<(String, bool)>,
     rate: Option<String>,
     borrowed: Money,
-    /// Only for a loan that can be for a house.
-    home: Option<HomeView>,
+    has_borrowed: bool,
     can_have_home: bool,
     /// The regular payment and its ID, or what people typed.
     item: Option<i64>,
     payment: Option<String>,
-    payment_words: String,
+    payment_label: String,
     is_counted: bool,
     extra: Option<Stepper>,
     planned_extra: Money,
+    has_extra: bool,
     pace: String,
     send: Money,
     send_label: String,
@@ -383,24 +382,58 @@ impl LoanView {
     }
 }
 
+/// A house with all its loans.
 struct HomeView {
     id: i64,
+    name: String,
     value: Option<Money>,
-    /// What is left of it after all its loans, and whether there is another one.
+    /// What is left of it after all its loans.
     owned: Option<Money>,
-    shared: bool,
+    owned_words: &'static str,
+    /// Where each part of the bar starts, how wide it is, and the name of its color.
+    bar: Vec<(f64, f64, &'static str)>,
+    loans: Vec<LoanView>,
 }
 
-/// How a balance changed, and whether that's good.
-fn trend_words((day, more): (Date, i64), now: &Period, today: Date) -> (String, bool) {
-    let size = ui::whole(now.money(more.saturating_abs()));
-    let since = near(day, today);
-    let words = match more {
-        0 => format!("Same as {since}"),
-        ..0 => format!("Down {size} since {since}"),
-        _ => format!("Up {size} since {since}"),
-    };
-    (words, more <= 0)
+impl HomeView {
+    fn new(home: &Property, now: &Period, loans: Vec<LoanView>) -> Self {
+        let mine = |l: &&Loan| l.property.as_ref().is_some_and(|p| p.id == home.id);
+        let owed: Vec<i64> = now
+            .loans
+            .iter()
+            .filter(mine)
+            .map(|l| l.owed.unwrap_or(0).max(0))
+            .collect();
+        let total = owed.iter().fold(0_i64, |s, minor| s.saturating_add(*minor));
+        let whole = home.value.unwrap_or(0).max(total);
+        let mut bar = Vec::new();
+        let mut start = 0.0;
+        let yours = home.owned().unwrap_or(0).max(0);
+        let parts = owed.iter().enumerate();
+        let parts = parts.map(|(n, minor)| (*minor, if n == 0 { "debt" } else { "debt2" }));
+        for (minor, color) in parts.chain([(yours, "yours")]) {
+            let width = minor as f64 * 100.0 / whole.max(1) as f64;
+            if width > 0.0 {
+                bar.push((start, width, color));
+            }
+            start += width;
+        }
+        Self {
+            id: home.id,
+            name: home.name.clone(),
+            value: home.value.map(|minor| now.money(minor)),
+            owned: home.owned().map(|minor| now.money(minor)),
+            owned_words: match owed.len() {
+                // A loan can be switched off, and still count here.
+                _ if home.owed != Some(total) => "all its loans",
+                1 => "the loan",
+                2 => "both loans",
+                _ => "all its loans",
+            },
+            bar: home.value.map(|_| bar).unwrap_or_default(),
+            loans,
+        }
+    }
 }
 
 impl LoanView {
@@ -425,19 +458,21 @@ impl LoanView {
             }
             (None, minimum) => minimum.map(|minor| now.money(minor).to_string()),
         };
-        let payment_words = match (open, paid, &loan.regular) {
-            (Some(open), ..) if open.when == When::Late => format!("Expected {}", day(open.day)),
-            (Some(open), ..) => format!("Due {}", day(open.day)),
-            (_, Some(paid), _) => format!("Paid {}", day(paid.day)),
+        let payment_label = match (open, paid, &loan.regular) {
+            (Some(open), ..) if open.when == When::Late => {
+                format!("Payment, expected {}", day(open.day))
+            }
+            (Some(open), ..) => format!("Payment, due {}", day(open.day)),
+            (_, Some(paid), _) => format!("Payment, paid {}", day(paid.day)),
             (.., Some(regular)) => match regular.next {
-                Some(next) => format!("Due {}, so it waits for the next plan", day(next)),
-                None => "It didn’t come when it was due".into(),
+                Some(next) => format!("Next plan, due {}", day(next)),
+                None => "Payment didn’t come when it was due".into(),
             },
             _ => match (typed_minimum, loan.due) {
-                (None, _) => "Not in the plan until you choose it".into(),
-                (_, None) => "Not in the plan until you add its due day".into(),
-                (_, Some(due)) if loan.is_due_now => format!("Due {}", day(due)),
-                (_, Some(due)) => format!("Due {}, so it waits for the next plan", day(due)),
+                (None, _) => "Payment".into(),
+                (_, None) => "Payment, not in the plan without its due day".into(),
+                (_, Some(due)) if loan.is_due_now => format!("Payment, due {}", day(due)),
+                (_, Some(due)) => format!("Next plan, due {}", day(due)),
             },
         };
         let pace = match loan.payoff(today, now.every()) {
@@ -489,22 +524,17 @@ impl LoanView {
             is_line: loan.kind == Kind::CreditLine,
             is_mortgage: loan.kind == Kind::Mortgage,
             balance: loan.owed.map(|minor| now.money(minor)),
-            trend: loan.trend.map(|trend| trend_words(trend, now, today)),
             rate: loan.plan.rate.map(rate_words),
             borrowed: now.money(loan.borrowed),
-            home: loan.property.as_ref().map(|p| HomeView {
-                id: p.id,
-                value: p.value.map(|minor| now.money(minor)),
-                owned: p.owned().map(|minor| now.money(minor)),
-                shared: p.owed != loan.owed,
-            }),
+            has_borrowed: loan.borrowed != 0,
             can_have_home: loan.kind.has_property(),
             item: loan.regular.as_ref().map(|r| r.item),
             payment,
-            payment_words,
+            payment_label,
             is_counted: !loan.payments.is_empty() || loan.minimum() > 0,
             extra: (loan.most_extra() > 0).then(|| extra.or_typed(typed)),
             planned_extra: now.money(loan.extra()),
+            has_extra: loan.extra() > 0,
             pace,
             send: now.money(loan.to_send()),
             send_label,
@@ -524,8 +554,9 @@ struct FundView {
     /// Nothing if regular transfers fill it.
     amount: Option<Stepper>,
     planned: Money,
+    /// Only if a part of it was moved.
+    to_move: Option<Money>,
     pace: String,
-    is_good: bool,
     is_bad: bool,
 }
 
@@ -577,9 +608,11 @@ impl FundView {
             percent: goal.percent(),
             moves: fund.moves.clone(),
             amount: (!fund.is_covered).then(|| amount.or_typed(typed)),
+            to_move: Some(fund.planned().saturating_sub(fund.moved()))
+                .filter(|minor| fund.moved() > 0 && !fund.is_covered && *minor > 0)
+                .map(|minor| now.money(minor)),
             planned: now.money(fund.cost()),
             pace: words,
-            is_good: matches!(pace, Pace::Reached | Pace::OnTrack(_)),
             is_bad: matches!(pace, Pace::Behind(..) | Pace::Late),
         }
     }
@@ -596,7 +629,10 @@ struct Page {
     after: Option<Neighbor>,
     old: Option<Date>,
     cards: Vec<CardView>,
+    homes: Vec<HomeView>,
+    /// The loans for something else than a house.
     loans: Vec<LoanView>,
+    runway: Runway,
     /// What a loan's details can choose from, if they are open.
     choices: Choices,
     funds: Vec<FundView>,
@@ -614,56 +650,55 @@ impl Page {
         span((self.now.start, self.now.end), self.today)
     }
 
-    /// The days with something to pay. For an earlier plan, the days when it was paid.
-    fn bill_days(&self) -> Vec<(String, Vec<&Allocated>)> {
-        let mut days: Vec<(String, Vec<&Allocated>)> = Vec::new();
-        for bill in &self.now.allocated {
-            if self.is_now() && bill.is_paid() {
-                continue;
+    /// "Safe to spend until Wed, Jan 6"
+    fn title(&self) -> String {
+        let what = match self.now.left() {
+            ..0 => "Over your plan",
+            _ if !self.is_now() => return format!("Left over, {}", self.days()),
+            _ => "Safe to spend",
+        };
+        match self.now.next_pay.filter(|_| self.now.by_pay) {
+            _ if !self.is_now() => format!("{what}, {}", self.days()),
+            Some(day) if day >= self.today => {
+                format!("{what} until {}", day.strftime("%a, %b %-d"))
             }
-            let label = match bill.when {
-                When::Late => format!("Expected {}", bill.day.strftime("%b %-d")),
-                _ if bill.day == self.today => "Today".into(),
-                _ => bill.day.strftime("%a, %b %-d").to_string(),
-            };
-            match days.last_mut() {
-                Some((last, bills)) if *last == label => bills.push(bill),
-                _ => days.push((label, vec![bill])),
-            }
-        }
-        days
-    }
-
-    /// The newest payments, and how much the others add up to.
-    fn income(&self) -> (Vec<(Date, String, i64)>, usize, i64) {
-        let mut all = self.now.income.clone();
-        all.sort_by_key(|(day, ..)| std::cmp::Reverse(*day));
-        let rest = all.split_off(all.len().min(INCOME_ROWS));
-        let sum = rest.iter().map(|(.., minor)| *minor);
-        (all, rest.len(), sum.fold(0, i64::saturating_add))
-    }
-
-    /// "Everyday Checking", or "3 accounts"
-    fn account_words(&self) -> String {
-        match self.now.accounts.as_slice() {
-            [(_, name)] => name.clone(),
-            all => ui::counted(all.len(), "account"),
+            _ if self.now.by_pay => format!("{what} until payday"),
+            _ => format!("{what} in {}", self.now.start.strftime("%B")),
         }
     }
 
-    /// What was in the accounts before, if it's still there.
-    fn kept(&self) -> Option<Money> {
-        let before = self.now.held_before.filter(|minor| *minor > 0)?;
-        (self.now.held? >= before).then(|| self.now.money(before))
+    /// Bills by day. For an earlier plan, that's all of them, and they are paid.
+    fn bills(&self) -> Vec<&Allocated> {
+        let all = self.now.allocated.iter();
+        all.filter(|a| !self.is_now() || !a.is_paid()).collect()
     }
 
-    /// "in 10 days"
-    fn next_pay_words(&self, day: &Date) -> String {
-        match days_between(self.today, *day) {
-            ..0 => "expected by now".into(),
-            0 => "today".into(),
-            1 => "tomorrow".into(),
-            days => format!("in {days} days"),
+    /// What is paid already in this plan.
+    fn paid_bills(&self) -> Vec<&Allocated> {
+        let all = self.now.allocated.iter();
+        all.filter(|a| self.is_now() && a.is_paid()).collect()
+    }
+
+    /// "Paycheck, Dec 23", or "Income since Dec 23" if there is more than one.
+    fn income_words(&self) -> String {
+        match self.now.income.as_slice() {
+            [(day, ..)] if self.now.by_pay => format!("Paycheck, {}", near(*day, self.today)),
+            [(day, ..)] => format!("Income, {}", near(*day, self.today)),
+            _ if self.is_now() => format!("Income since {}", near(self.now.start, self.today)),
+            _ => "Income".into(),
+        }
+    }
+
+    /// "In checking now", or since when that is known.
+    fn held_words(&self) -> String {
+        let place = if self.now.is_checking {
+            "checking"
+        } else {
+            "your accounts"
+        };
+        match self.old {
+            Some(old) => format!("In {place}, {}", near(old, self.today)),
+            None => format!("In {place} now"),
         }
     }
 }
@@ -733,7 +768,16 @@ async fn show(
         Some(loan) => Choices::load(app, loan, now.currency).await?,
         None => Choices::default(),
     };
-    let loans = now.loans.iter();
+    let view = |l: &Loan| LoanView::new(l, &now, today, &asked.edit, typed_ref);
+    let mut homes: Vec<HomeView> = Vec::new();
+    for home in now.loans.iter().filter_map(|l| l.property.as_ref()) {
+        if homes.iter().all(|known| known.id != home.id) {
+            let all = now.loans.iter();
+            let mine = all.filter(|l| l.property.as_ref().is_some_and(|p| p.id == home.id));
+            homes.push(HomeView::new(home, &now, mine.map(view).collect()));
+        }
+    }
+    let others = now.loans.iter().filter(|l| l.property.is_none());
     let page = Page {
         shell: Shell::load(app, headers, csrf).await?,
         needs_someone: connections.iter().any(sync::Status::needs_someone),
@@ -741,9 +785,9 @@ async fn show(
         cards: cards
             .map(|c| CardView::new(c, &now, today, &asked.edit, typed_ref))
             .collect(),
-        loans: loans
-            .map(|l| LoanView::new(l, &now, today, &asked.edit, typed_ref))
-            .collect(),
+        loans: others.map(view).collect(),
+        homes,
+        runway: Runway::new(&now, today, after.is_none()),
         choices,
         funds: funds
             .map(|f| FundView::new(f, &now, today, typed_ref))

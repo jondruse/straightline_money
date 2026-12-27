@@ -160,3 +160,45 @@ async fn a_backup_is_made_every_night_and_old_ones_go() {
     assert!(nightly::tick(pool, config, &next).await.is_err());
     assert_eq!(db::backups(config).unwrap().len(), nightly::KEPT + 1);
 }
+
+#[tokio::test]
+async fn each_person_chooses_how_the_app_looks() {
+    let server = Server::start().await;
+    let mut jon = server.ready().await;
+    let usual = "class=\"theme-auto light-violet dark-ink\"";
+    assert!(server.browser().get("/sign-in").await.body.contains(usual));
+    assert!(jon.get("/plan").await.body.contains(usual));
+    let path = "/settings/look";
+    let fields = [("mode", "dark"), ("light", "gold"), ("dark", "teal")];
+    jon.submit(path, path, &fields).await.location();
+    let page = jon.get("/plan").await.body;
+    assert!(page.contains("class=\"theme-dark light-gold dark-teal\""));
+    assert!(jon.get("/settings").await.body.contains("Dark"));
+
+    // Only names that the styles know get into the page.
+    for (mode, light, dark) in [
+        ("x\" onload=\"x", "gold", "teal"),
+        ("dark", "pink", "teal"),
+        ("dark", "gold", ""),
+    ] {
+        let fields = [("mode", mode), ("light", light), ("dark", dark)];
+        let page = jon.submit(path, path, &fields).await;
+        assert_ne!(page.status, StatusCode::SEE_OTHER, "{mode} {light} {dark}");
+    }
+    let page = jon.get("/plan").await.body;
+    assert!(page.contains("class=\"theme-dark light-gold dark-teal\""));
+
+    // Someone else in the household starts with the usual look, and so does a signed-out page.
+    sqlx::query("INSERT INTO users (username, name, password_hash, created_at) VALUES ('sam', 'Sam', 'x', 0)")
+        .execute(&server.app.db)
+        .await
+        .unwrap();
+    let sam: String = sqlx::query_scalar(
+        "SELECT theme || ' ' || light_accent || ' ' || dark_accent FROM users WHERE username = 'sam'",
+    )
+    .fetch_one(&server.app.db)
+    .await
+    .unwrap();
+    assert_eq!(sam, "auto violet ink");
+    assert!(server.browser().get("/sign-in").await.body.contains(usual));
+}

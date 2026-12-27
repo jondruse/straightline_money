@@ -27,9 +27,8 @@ assets! {
     "icons/maskable-512.png" "image/png",
     "icons/apple-touch-icon.png" "image/png",
     "icons/favicon.svg" "image/svg+xml",
-    "logo.svg" "image/svg+xml",
     "home-preview.webp" "image/webp",
-    "fonts/geist.woff2" "font/woff2",
+    "fonts/hanken-grotesk.woff2" "font/woff2",
     "fonts/geist-mono.woff2" "font/woff2",
 }
 

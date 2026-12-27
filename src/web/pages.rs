@@ -9,7 +9,7 @@ use axum::{
 use jiff::civil::Date;
 use serde::Deserialize;
 
-use super::{AppState, Csrf, Me, Result, Token, address::Address, render, spending, worth};
+use super::{AppState, Csrf, Me, Result, SESSION_COOKIE, Token, cookie, render, spending, worth};
 use crate::{
     accounts::{self, Listed},
     auth::User,
@@ -19,6 +19,7 @@ use crate::{
     recurring,
     recurring::Flag,
     sync,
+    theme::{self, Theme},
     transactions::{self, Filter, Transaction},
     ui,
 };
@@ -28,9 +29,9 @@ pub struct Shell {
     pub csrf: String,
     pub people: Vec<User>,
     pub names: String,
-    pub host: String,
     /// How many recurring payments need a look.
     pub attention: usize,
+    pub theme: Theme,
 }
 
 impl Shell {
@@ -38,11 +39,15 @@ impl Shell {
         let people = people::users(&app.db).await?;
         let items = recurring::load(&app.db).await?;
         let names: Vec<&str> = people.iter().map(|p| p.name.as_str()).collect();
+        let theme = match cookie(headers, SESSION_COOKIE) {
+            Some(token) => theme::of_session(&app.db, &token).await?,
+            None => Theme::default(),
+        };
         Ok(Self {
+            theme,
             csrf,
             names: ui::list_names(&names),
             attention: recurring::attention(&items, today()),
-            host: Address::of(&app.config, headers).host,
             people,
         })
     }

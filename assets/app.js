@@ -218,3 +218,50 @@ document.addEventListener("htmx:sendError", (event) => {
     input.value = input.defaultValue;
   }
 });
+
+// Shows a new look at once. The form is saved at the same time.
+document.querySelector("[data-look]")?.addEventListener("change", (event) => {
+  const { mode, light, dark } = event.currentTarget.elements;
+  document.documentElement.className = `theme-${mode.value} light-${light.value} dark-${dark.value}`;
+});
+
+// A long chart starts at today, with a few days before it.
+for (const days of document.querySelectorAll("[data-days]")) {
+  const today = days.querySelector("[data-today]");
+  if (today) days.scrollLeft = today.offsetLeft - 2 * today.offsetWidth;
+}
+
+// On a phone, the number stays in view at the bottom once it's gone from the top.
+const huge = document.querySelector("[data-huge]");
+if (huge) {
+  const content = huge.closest(".content");
+  new IntersectionObserver(([entry]) => {
+    content.classList.toggle("at-top", entry.isIntersecting);
+  }).observe(huge);
+}
+
+// A bar opens the details of what it's for, without another page.
+const markBars = () => {
+  for (const bar of document.querySelectorAll("[data-open]")) {
+    const item = document.getElementById(`item-${bar.dataset.open}`);
+    bar.classList.toggle("picked", Boolean(item?.open));
+  }
+};
+document.addEventListener("click", (event) => {
+  const bar = event.target.closest?.("[data-open]");
+  const item = bar && document.getElementById(`item-${bar.dataset.open}`);
+  if (!item || event.metaKey || event.ctrlKey) return;
+  event.preventDefault();
+  item.open = true;
+  item.scrollIntoView({ block: "nearest" });
+  item.querySelector("summary").focus({ preventScroll: true });
+});
+document.addEventListener("toggle", markBars, true);
+markBars();
+
+// Only one can be open at a time, so the browser would close the new one next to the old one.
+document.addEventListener("htmx:beforeSwap", (event) => {
+  if (event.detail.target.id !== "recurring") return;
+  for (const item of event.detail.target.querySelectorAll(".it")) item.removeAttribute("name");
+});
+document.addEventListener("htmx:afterSettle", markBars);

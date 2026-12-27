@@ -12,6 +12,7 @@ Straightline is an open source money tracker for a household. You run it on your
 - It finds your [recurring payments](features/recurring-payments.md), such as rent, bills and subscriptions.
 - It gets data through [bank sync](features/bank-sync.md) or from [files](features/file-import.md).
 - It shows your [income](features/income.md), a [calendar and a forecast](features/calendar-and-forecast.md), and your [net worth](features/accounts-and-net-worth.md).
+- You can select [light or dark, and a color](features/look.md).
 - It sends [alerts](features/alerts.md) to the places that you select.
 
 Straightline cannot move money, and it cannot cancel a service for you.
@@ -34,6 +35,7 @@ The docs and the app use each of these words with one meaning.
 
 | Term | Meaning |
 | --- | --- |
+| Accent color | The color of the logo, the main number, links and charts |
 | Account | A bank account, card, loan or thing of value that Straightline knows about |
 | Additional payment | What you pay in addition to the minimum payment and new spending of a card, or to the regular payment of a loan |
 | Balance | The amount that an account holds on a day, or the amount that you owe |
@@ -49,6 +51,7 @@ The docs and the app use each of these words with one meaning.
 | Income | Money that arrives, and is not a transfer, a refund or savings |
 | Key | The file that opens the encrypted data in the database |
 | Loan | Money that you borrowed, such as a car loan, a mortgage or a HELOC |
+| Look | If the app is light or dark, and its accent color |
 | Minimum payment | The smallest amount that a card company tells you to pay each month |
 | New spending | Purchases with a card since the last payday, minus refunds. For a HELOC, the money that you borrowed |
 | Overview | The page with a summary of all your data |

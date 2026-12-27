@@ -193,11 +193,16 @@ pub struct User {
     pub username: String,
 }
 
+/// What the database keeps of a session, so that nobody can use a stolen copy of it.
+pub(crate) fn session_hash(token: &str) -> Vec<u8> {
+    sha256(&[token])
+}
+
 /// Starts a session and returns the value for its cookie.
 pub async fn start_session(db: impl SqliteExecutor<'_>, user_id: i64) -> sqlx::Result<String> {
     let token = random_token();
     sqlx::query("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
-        .bind(sha256(&[&token]))
+        .bind(session_hash(&token))
         .bind(user_id)
         .bind(now() + SESSION_SECONDS)
         .execute(db)
@@ -219,7 +224,7 @@ pub async fn find_session(db: &SqlitePool, token: &str) -> sqlx::Result<Option<S
         user: User,
         expires_at: i64,
     }
-    let hash = sha256(&[token]);
+    let hash = session_hash(token);
     let time = now();
     let row: Option<Row> = sqlx::query_as(
         "SELECT users.id, users.name, users.username, sessions.expires_at
@@ -247,7 +252,7 @@ pub async fn find_session(db: &SqlitePool, token: &str) -> sqlx::Result<Option<S
 
 pub async fn end_session(db: &SqlitePool, token: &str) -> sqlx::Result<()> {
     sqlx::query("DELETE FROM sessions WHERE token_hash = ? OR expires_at <= ?")
-        .bind(sha256(&[token]))
+        .bind(session_hash(token))
         .bind(now())
         .execute(db)
         .await?;
@@ -260,7 +265,7 @@ pub async fn other_sessions(db: &SqlitePool, user_id: i64, token: &str) -> sqlx:
         "SELECT COUNT(*) FROM sessions WHERE user_id = ? AND token_hash <> ? AND expires_at > ?",
     )
     .bind(user_id)
-    .bind(sha256(&[token]))
+    .bind(session_hash(token))
     .bind(now())
     .fetch_one(db)
     .await
@@ -269,7 +274,7 @@ pub async fn other_sessions(db: &SqlitePool, user_id: i64, token: &str) -> sqlx:
 pub async fn end_other_sessions(db: &SqlitePool, user_id: i64, token: &str) -> sqlx::Result<()> {
     sqlx::query("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?")
         .bind(user_id)
-        .bind(sha256(&[token]))
+        .bind(session_hash(token))
         .execute(db)
         .await?;
     Ok(())

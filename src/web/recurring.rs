@@ -3,9 +3,9 @@
 use askama::Template;
 use axum::{
     Extension, Form,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::HeaderMap,
-    response::{IntoResponse, Redirect},
+    response::{IntoResponse, Redirect, Response},
 };
 use jiff::{ToSpan, civil::Date};
 use serde::Deserialize;
@@ -19,26 +19,125 @@ use crate::{
     accounts::{self, Listed},
     categories::{self, Category},
     cycles::Every,
-    money::Currency,
+    money::{Currency, Money},
+    plan::{Allocated, Period, Plan, When},
     recurring::{self, Cost, Details, Flag, Item, Kind, SERVICES, State as Status},
+    ui,
 };
 
 const PAGE: &str = "/recurring";
 
+/// How many days the chart shows, how many charges the details show, and their heights.
+const DAYS: usize = 35;
+const CHARGES: usize = 6;
+const DAY_HEIGHT: i64 = 180;
+const CHARGE_HEIGHT: i64 = 78;
+/// So that people can see a small one next to a large one.
+const LEAST_HEIGHT: i64 = 4;
+
+/// "31", or "Jan 1" when the month changes.
 struct Day {
-    date: Date,
-    due: Vec<(String, String)>,
+    label: String,
+    is_today: bool,
+    is_payday: bool,
+    due: Option<Due>,
 }
 
-impl Day {
-    /// "31", or "Jan 1" when the month changes.
-    fn label(&self) -> String {
-        let style = if self.date.day() == 1 {
-            "%b %-d"
-        } else {
-            "%-d"
+/// Everything that charges on one day.
+struct Due {
+    /// The one that costs the most.
+    item: i64,
+    look: String,
+    /// "Dec 29, Electric ~$144.30, Internet $80.00"
+    words: String,
+    sum: String,
+    height: i64,
+}
+
+/// One charge in the details.
+struct Bar {
+    price: String,
+    when: String,
+    height: i64,
+    went_up: bool,
+}
+
+struct Row<'a> {
+    item: &'a Item,
+    /// "Jan 6", or "Expected Dec 26".
+    when: String,
+    /// How many times it charges before the payday, if that's more than once.
+    times: usize,
+    bars: Vec<Bar>,
+    is_open: bool,
+}
+
+struct Group<'a> {
+    id: &'static str,
+    title: String,
+    /// Only for what is part of the plan now.
+    sum: Option<Money>,
+    rows: Vec<Row<'a>>,
+}
+
+/// "$45" or "$17.99"
+fn short_price(price: Money) -> String {
+    let text = price.to_string();
+    text.strip_suffix(".00").map(str::to_owned).unwrap_or(text)
+}
+
+/// A part of the height that is as large as the part of the money.
+fn height(minor: i64, most: i64, full: i64) -> i64 {
+    let part = i128::from(minor.max(0)) * i128::from(full) / i128::from(most.max(1));
+    i64::try_from(part).unwrap_or(full).max(LEAST_HEIGHT)
+}
+
+impl<'a> Row<'a> {
+    fn new(item: &'a Item, plan: &Period, today: Date, open: Option<i64>) -> Self {
+        let mine = |a: &&Allocated| a.item == Some(item.id) && !a.is_paid();
+        let late = plan.allocated.iter().filter(mine);
+        let late = late.clone().find(|a| a.when == When::Late).map(|a| a.day);
+        let day = |day: Date| day.strftime("%b %-d").to_string();
+        let shown = &item.charges[item.charges.len().saturating_sub(CHARGES)..];
+        let most = shown.iter().map(|c| c.cents).max().unwrap_or(0);
+        let style = match item.every {
+            Every::Year => "%Y",
+            Every::Week | Every::TwoWeeks => "%b %-d",
+            _ => "%b",
         };
-        self.date.strftime(style).to_string()
+        let bars = shown.iter().enumerate().map(|(n, c)| Bar {
+            price: short_price(item.money(c.cents)),
+            when: c.day.strftime(style).to_string(),
+            height: height(c.cents, most, CHARGE_HEIGHT),
+            went_up: n > 0 && !item.varies() && c.cents > shown[n - 1].cents,
+        });
+        Self {
+            when: match (late, item.next(today)) {
+                (Some(late), _) => format!("Expected {}", day(late)),
+                (None, Some(next)) => day(next),
+                (None, None) => String::new(),
+            },
+            times: plan.allocated.iter().filter(mine).count(),
+            bars: bars.collect(),
+            is_open: open == Some(item.id),
+            item,
+        }
+    }
+
+    /// "Monthly", "Weekly, 2 times", or "Not counted"
+    fn every(&self) -> String {
+        match self.times {
+            _ if !self.item.is_active() => "Not counted".into(),
+            0 | 1 => self.item.every.label().into(),
+            times => format!("{}, {times} times", self.item.every.label()),
+        }
+    }
+
+    fn charge_words(&self) -> String {
+        match self.bars.len() {
+            1 => "Last charge".into(),
+            count => format!("Last {count} charges"),
+        }
     }
 }
 
@@ -49,60 +148,154 @@ struct Page<'a> {
     today: Date,
     /// Whether some were found that nobody has looked at yet.
     fresh: bool,
-    /// The most expensive first, and what was switched off last.
-    tracked: Vec<&'a Item>,
+    groups: Vec<Group<'a>>,
     unsure: Vec<&'a Item>,
     cancelled: Vec<&'a Item>,
     news: Vec<(&'a Item, Flag)>,
     cost: Option<Cost>,
-    weeks: Vec<Day>,
+    days: Vec<Day>,
     /// How many days of history there are, if that's too short to find yearly ones.
     history: Option<i64>,
     has_accounts: bool,
+    is_empty: bool,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub struct Asked {
+    /// The one whose details are open.
+    open: String,
+}
+
+/// What charges on each of the next days.
+fn coming(listed: &[&Item], today: Date, paydays: &[Date], currency: Option<Currency>) -> Vec<Day> {
+    let dates = (0..DAYS as i64).map(|n| today.saturating_add(n.days()));
+    let dates: Vec<Date> = dates.collect();
+    let last = dates[DAYS - 1];
+    let mut all: Vec<(Date, &Item)> = Vec::new();
+    for item in listed {
+        let days = item.due(today, last);
+        // What is late can still come today.
+        let late = item.late(today).map(|_| today);
+        all.extend(late.into_iter().chain(days).map(|day| (day, *item)));
+    }
+    all.retain(|(_, item)| Some(item.currency) == currency);
+    all.sort_by_key(|(day, item)| (*day, -item.cents()));
+    let on = |date: Date| all.iter().filter(move |(day, _)| *day == date);
+    let sum = |date: Date| on(date).fold(0_i64, |sum, (_, i)| sum.saturating_add(i.cents()));
+    let most = dates.iter().map(|date| sum(*date)).max().unwrap_or(0);
+    let day = |date: &Date| {
+        let words: Vec<String> = on(*date)
+            .map(|(_, i)| format!("{} {}", i.name, i.price()))
+            .collect();
+        Day {
+            label: match date {
+                _ if *date == today => "Today".into(),
+                _ if date.day() == 1 => date.strftime("%b %-d").to_string(),
+                _ => date.day().to_string(),
+            },
+            is_today: *date == today,
+            is_payday: paydays.contains(date),
+            due: on(*date).next().map(|(_, first)| Due {
+                item: first.id,
+                look: first.look().to_owned(),
+                words: format!("{}, {}", date.strftime("%b %-d"), words.join(", ")),
+                sum: ui::whole(first.money(sum(*date))),
+                height: height(sum(*date), most, DAY_HEIGHT),
+            }),
+        }
+    };
+    dates.iter().map(day).collect()
+}
+
+/// What still charges in this plan, what comes later, and what doesn't count.
+fn groups<'a>(
+    listed: &[&'a Item],
+    others: Vec<&'a Item>,
+    now: &Period,
+    today: Date,
+    open: Option<i64>,
+) -> Vec<Group<'a>> {
+    let is_soon = |i: &Item| {
+        let mut waiting = now.allocated.iter().filter(|a| !a.is_paid());
+        waiting.any(|a| a.item == Some(i.id)) || i.next(today).is_some_and(|day| day <= now.end)
+    };
+    let mut listed = listed.to_vec();
+    listed.sort_by_key(|i| {
+        let next = i.late(today).or(i.next(today)).unwrap_or(Date::MAX);
+        (next, -i.cents())
+    });
+    let (soon, later): (Vec<&Item>, Vec<&Item>) = listed.into_iter().partition(|i| is_soon(i));
+    let month = now.start.strftime("%B");
+    let (before, after) = match now.next_pay.filter(|_| now.by_pay) {
+        Some(day) if day >= today => (
+            format!("Before payday, {}", day.strftime("%b %-d")),
+            "After payday".to_owned(),
+        ),
+        _ if now.by_pay => ("Before payday".into(), "After payday".into()),
+        _ => (
+            format!("Still to come in {month}"),
+            format!("After {month}"),
+        ),
+    };
+    let group = |id, title, sum, items: Vec<&'a Item>| Group {
+        id,
+        title,
+        sum,
+        rows: items
+            .into_iter()
+            .map(|i| Row::new(i, now, today, open))
+            .collect(),
+    };
+    let mut all = vec![
+        group("before", before, Some(now.money(now.still_due())), soon),
+        group("after", after, None, later),
+        group("not-counted", "Not counted".into(), None, others),
+    ];
+    all.retain(|group| !group.rows.is_empty());
+    all
 }
 
 pub async fn page(
     State(app): AppState,
     Extension(Csrf(csrf)): Token,
     headers: HeaderMap,
+    Query(asked): Query<Asked>,
 ) -> Result {
     let today = today();
     let items = recurring::load(&app.db).await?;
+    let plan = Plan::load(&app.db, today).await?;
+    let now = plan.now();
     let of = |state| items.iter().filter(move |i| i.state == state);
-    let mut tracked: Vec<&Item> = of(Status::Active).collect();
-    tracked.sort_by_key(|i| -i.a_year().minor);
-    tracked.extend(of(Status::Dismissed));
+    // The plan shows a payment for a loan next to its loan.
+    let active = of(Status::Active).filter(|i| i.loan.is_none());
+    let active: Vec<&Item> = active.collect();
     let news = items
         .iter()
         .flat_map(|i| i.flags(today).into_iter().map(move |f| (i, f)));
-    let days = recurring::five_weeks(today);
-    let end = days[days.len() - 1];
-    let due: Vec<(Date, &Item)> = items
-        .iter()
-        .flat_map(|i| i.due(today, end).into_iter().map(move |d| (d, i)))
-        .collect();
-    let weeks = days.into_iter().map(|date| Day {
-        date,
-        due: due
-            .iter()
-            .filter(|(d, _)| *d == date)
-            .map(|(_, i)| (i.look().to_owned(), i.name.clone()))
-            .collect(),
-    });
     let history = recurring::oldest(&app.db).await?;
     let history = history.map(|d| crate::cycles::days_between(d, today));
+    let cost = recurring::cost(&items);
+    let currency = cost.as_ref().map(|c| c.a_month.currency);
     render(Page {
         shell: Shell::load(&app, &headers, csrf).await?,
         today,
         fresh: items.iter().any(|i| i.is_active() && !i.decided),
-        tracked,
+        days: coming(&active, today, plan.coming_pay(), currency),
+        groups: groups(
+            &active,
+            of(Status::Dismissed).collect(),
+            &now,
+            today,
+            asked.open.parse().ok(),
+        ),
         unsure: of(Status::Unsure).collect(),
         cancelled: of(Status::Cancelled).collect(),
         news: news.collect(),
-        cost: recurring::cost(&items),
-        weeks: weeks.collect(),
+        cost,
         has_accounts: history.is_some(),
         history: history.filter(|days| *days < 380),
+        is_empty: items.is_empty(),
     })
 }
 
@@ -148,16 +341,38 @@ pub async fn seen(State(app): AppState, Form(form): Form<Seen>) -> Result {
 pub struct Track {
     /// A switch, so it's missing when it's off.
     tracked: Option<String>,
+    /// Whether the details stay open.
+    #[serde(default)]
+    stay: String,
+}
+
+/// Back to the list, with the details of one of them open.
+fn back_to(id: i64) -> Response {
+    Redirect::to(&format!("{PAGE}?open={id}#item-{id}")).into_response()
 }
 
 pub async fn track(State(app): AppState, Path(id): Path<i64>, Form(form): Form<Track>) -> Result {
     recurring::track(&app.db, id, form.tracked.is_some()).await?;
-    Ok(Redirect::to(PAGE).into_response())
+    if form.stay.is_empty() {
+        return Ok(Redirect::to(PAGE).into_response());
+    }
+    Ok(back_to(id))
+}
+
+#[derive(Deserialize)]
+pub struct Remind {
+    /// A switch, so it's missing when it's off.
+    remind: Option<String>,
+}
+
+pub async fn remind(State(app): AppState, Path(id): Path<i64>, Form(form): Form<Remind>) -> Result {
+    recurring::remind(&app.db, id, form.remind.is_some()).await?;
+    Ok(back_to(id))
 }
 
 pub async fn cancel(State(app): AppState, Path(id): Path<i64>) -> Result {
     recurring::cancel(&app.db, id, today()).await?;
-    Ok(Redirect::to(&format!("{PAGE}/{id}")).into_response())
+    Ok(Redirect::to(PAGE).into_response())
 }
 
 pub async fn delete(State(app): AppState, Path(id): Path<i64>) -> Result {

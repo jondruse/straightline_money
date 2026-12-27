@@ -20,6 +20,7 @@ mod income;
 mod pages;
 mod plan;
 mod recurring;
+mod runway;
 mod settings;
 mod setup;
 mod sign_in;
@@ -170,6 +171,7 @@ pub fn router(app: Arc<App>) -> Router {
             get(recurring::detail).post(recurring::edit),
         )
         .route("/recurring/{id}/track", post(recurring::track))
+        .route("/recurring/{id}/remind", post(recurring::remind))
         .route("/recurring/{id}/cancel", post(recurring::cancel))
         .route("/recurring/{id}/delete", post(recurring::delete))
         .route("/calendar", get(calendar::page))
@@ -198,6 +200,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route(
             "/settings/you",
             get(settings::you_page).post(settings::save_you),
+        )
+        .route(
+            "/settings/look",
+            get(settings::look_page).post(settings::save_look),
         )
         .route("/settings/password", post(settings::change_password))
         .route("/settings/sign-out-others", post(settings::sign_out_others))

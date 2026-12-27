@@ -351,11 +351,12 @@ async fn home_and_the_plan_page_agree() {
     assert!(home.contains("$2,950"));
     let page = jon.get("/plan").await.body;
     assert!(page.contains("Everything is paid until payday") && page.contains("$2,950"));
-    assert!(page.contains("Current pay period, ") && page.contains("Previous pay period"));
+    assert!(page.contains("Safe to spend until ") && page.contains("Previous pay period"));
     assert!(!page.contains("rel=\"next\""));
     let (now, before, _) = load(db, today).await.from(None);
     let before = before.unwrap().0;
     let earlier = jon.get(&format!("/plan?from={before}")).await.body;
+    assert!(earlier.contains("Left over, "));
     assert!(earlier.contains("<small>Current pay period</small>"));
     assert!(earlier.contains(&now.start.strftime("</small>%b %-d – ").to_string()));
     for odd in ["1999-01-01", "9999-12-31", "x", ""] {
@@ -425,11 +426,7 @@ async fn cards_go_down_by_what_people_choose() {
     check(&now);
     assert_eq!((now.left(), now.to_pay_cards()), (145_000, 0));
     let visa = &now.cards[0];
-    let since = date(2026, 12, 17);
-    assert_eq!(
-        (visa.owed, visa.trend),
-        (Some(75_000), Some((since, -25_000)))
-    );
+    assert_eq!(visa.owed, Some(75_000));
 
     // The choice goes on, but nobody pays down more than they owe.
     choose(now.start, extra(500_000)).await;
@@ -551,7 +548,11 @@ async fn the_form_changes_the_plan() {
     let saved = jon.submit("/plan", &card_path, &[("amount", "300.50")]);
     assert_eq!(saved.await.location(), format!("/plan#card-{card}"));
     let page = jon.get("/plan").await.body;
-    assert!(page.contains("$2,449.50") && page.contains("Send <b>$300.50</b> before payday"));
+    assert!(page.contains(&format!(
+        ">{}</span>",
+        straightline::ui::whole(Money::usd(244_950))
+    )));
+    assert!(page.contains("<b>$300.50</b>"));
     assert!(page.contains("Add minimum") && page.contains("Add rate"));
     assert!(jon.get("/overview").await.body.contains("$2,449.50"));
     // The buttons work without scripts, and stop at nothing and at what is owed.
@@ -621,7 +622,7 @@ async fn the_form_changes_the_plan() {
     let saved = jon.submit("/plan", &path, &fields).await;
     assert_eq!(saved.location(), format!("/plan#goal-{goal}"));
     let page = jon.get("/plan").await.body;
-    assert!(page.contains("$0 of $1,000") && page.contains("<b>$100.00</b> to go"));
+    assert!(page.contains("$0 of $1,000") && page.contains("value=\"100\""));
     for path in ["/plan/goal/999", "/plan/card/999", "/plan/card/999/details"] {
         let page = jon.submit("/plan", path, &[("amount", "5")]).await;
         assert_eq!(page.status, StatusCode::NOT_FOUND, "{path}");
@@ -787,8 +788,8 @@ async fn a_loan_and_its_property_are_filled_in_on_the_plan() {
     for words in [
         "Credit Cards &amp; Loans",
         "Big Bank, $2,000.00 a month",
-        "Add value",
-        "Not in the plan until you choose it",
+        "Add property value",
+        "Choose payment",
     ] {
         assert!(page.contains(words), "{words}");
     }

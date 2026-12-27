@@ -1,32 +1,33 @@
 {% extends "base.html" %}
+{% block look %}{{ shell.theme.classes() }}{% endblock %}
+{% block bar_color %}{% if let Some(color) = shell.theme.bar_color() %}<meta name="theme-color" content="{{ color }}">{% else %}{{ super() }}{% endif %}{% endblock %}
 {% block body %}
 <div class="app">
   <aside class="side">
-    <a class="logo-link" href="/">{% include "_logo.html" %}</a>
+    <a class="logo-link" href="/" aria-label="Straightline">{% include "_logo.html" %}</a>
     <nav class="nav" aria-label="Main">
-      <a href="/plan"{% block at_plan %}{% endblock %}>{{ crate::ui::icon("budget", 18, 1.9) }}Plan</a>
-      <a href="/overview"{% block at_overview %}{% endblock %}>{{ crate::ui::icon("overview", 18, 1.9) }}Overview</a>
-      <a href="/accounts"{% block at_accounts %}{% endblock %}>{{ crate::ui::icon("bank", 18, 1.9) }}Accounts</a>
-      <a href="/transactions"{% block at_transactions %}{% endblock %}>{{ crate::ui::icon("transfer", 18, 1.9) }}Transactions</a>
-      <a href="/income"{% block at_income %}{% endblock %}>{{ crate::ui::icon("income", 18, 1.9) }}Income</a>
-      <a href="/recurring"{% block at_recurring %}{% endblock %}>{{ crate::ui::icon("repeat", 18, 1.9) }}Recurring{% if shell.attention > 0 %}<span class="nav-count" aria-label="{{ crate::ui::counted(shell.attention, "thing") }} to look at">{{ shell.attention }}</span>{% endif %}</a>
-      <a href="/calendar"{% block at_calendar %}{% endblock %}>{{ crate::ui::icon("calendar", 18, 1.9) }}Calendar</a>
-      <a href="/goals"{% block at_goals %}{% endblock %}>{{ crate::ui::icon("goal", 18, 1.9) }}Goals</a>
-      <a href="/settings"{% block at_settings %}{% endblock %}>{{ crate::ui::icon("settings", 18, 1.9) }}Settings</a>
-      <a href="/docs"{% block at_docs %}{% endblock %}>{{ crate::ui::icon("book", 18, 1.9) }}Docs</a>
+      <a href="/plan"{% block at_plan %}{% endblock %}>{{ crate::ui::icon("budget", 20, 1.9) }}<span>Plan</span></a>
+      <a href="/overview"{% block at_overview %}{% endblock %}>{{ crate::ui::icon("overview", 20, 1.9) }}<span>Overview</span></a>
+      <a href="/accounts"{% block at_accounts %}{% endblock %}>{{ crate::ui::icon("bank", 20, 1.9) }}<span>Accounts</span></a>
+      <a href="/transactions"{% block at_transactions %}{% endblock %}>{{ crate::ui::icon("transfer", 20, 1.9) }}<span>Transactions</span></a>
+      <a href="/income"{% block at_income %}{% endblock %}>{{ crate::ui::icon("income", 20, 1.9) }}<span>Income</span></a>
+      <a href="/recurring"{% block at_recurring %}{% endblock %}>{{ crate::ui::icon("repeat", 20, 1.9) }}<span>Recurring</span>{% if shell.attention > 0 %}<span class="nav-count" aria-label="{{ crate::ui::counted(shell.attention, "thing") }} to look at">{{ shell.attention }}</span>{% endif %}</a>
+      <a href="/calendar"{% block at_calendar %}{% endblock %}>{{ crate::ui::icon("calendar", 20, 1.9) }}<span>Calendar</span></a>
+      <a href="/goals"{% block at_goals %}{% endblock %}>{{ crate::ui::icon("goal", 20, 1.9) }}<span>Goals</span></a>
+      <a href="/settings"{% block at_settings %}{% endblock %}>{{ crate::ui::icon("settings", 20, 1.9) }}<span>Settings</span></a>
+      <a href="/docs"{% block at_docs %}{% endblock %}>{{ crate::ui::icon("book", 20, 1.9) }}<span>Docs</span></a>
     </nav>
     <div class="side-foot">
-      <span class="help">Your server, {{ shell.host }}</span>
       <a class="who" href="/household"{% block at_household %}{% endblock %}>
         <span class="faces" aria-hidden="true">{% for person in shell.people %}{% if loop.index0 < 3 %}<span class="avatar small av-{{ loop.index0 }}">{{ crate::ui::initial(person.name) }}</span>{% endif %}{% endfor %}</span>
-        <span>{{ shell.names }}</span>
+        <span>Household</span>
       </a>
-      <form method="post" action="/sign-out"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="who">{{ crate::ui::icon("sign-out", 18, 1.9) }}Sign out</button></form>
+      <form method="post" action="/sign-out"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="who">{{ crate::ui::icon("sign-out", 20, 1.9) }}<span>Sign out</span></button></form>
     </div>
   </aside>
   <main class="content">
     <div class="phone-bar">
-      <a class="logo-link" href="/">{% include "_logo.html" %}</a>
+      <a class="logo-link" href="/" aria-label="Straightline">{% include "_logo.html" %}</a>
       <span class="phone-links"><a class="square" href="/settings" aria-label="Settings">{{ crate::ui::icon("settings", 20, 1.9) }}</a>
       <form method="post" action="/sign-out"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="square" aria-label="Sign out">{{ crate::ui::icon("sign-out", 20, 1.9) }}</button></form></span>
     </div>

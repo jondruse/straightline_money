@@ -11,7 +11,9 @@ A plan starts on each payday and ends on the day before the next payday. It divi
 - **Savings:** money that you put away.
 - **Safe to spend:** the remaining money. You can use it for all other purchases.
 
-**Plan** is the first page after you log in. It shows your balance and your income first. Then it subtracts each group, and shows how much is left after it. **Overview** shows a summary of the plan together with your other data. The plan operates correctly if you do not give categories to your transactions.
+**Plan** is the first page after you log in. The large number at the top is the amount that is safe to spend. Below it, a [chart](#the-chart) shows your balance on each day. Then the page shows each group with its total. **Overview** shows a summary of the plan, with the full calculation.
+
+On a small screen, a bar at the bottom shows the amount when the large number is not visible. The plan operates correctly if you do not give categories to your transactions.
 
 ## Change the plan
 
@@ -24,6 +26,19 @@ You can change these amounts on the **Plan** page:
 Type an amount, or use the buttons to change it by 25. Straightline saves it immediately. The **+** button stops when no more money is safe to spend, or when the card, the loan or the goal needs no more. You can type a larger amount.
 
 Your amounts stay the same for the next plans until you change them. To go back to the usual amount, make the field empty.
+
+## The chart
+
+The chart shows the balance of your checking accounts for each day of the pay period.
+
+- The gray line is the balance until today.
+- The colored line is the balance that remains after each payment that is still due.
+- The dashed line is the money that the plan does not use, such as money from before the payday.
+- The space between the last two lines is the amount that is safe to spend.
+
+Below the chart, each day shows what goes out. A blue dot is for bills, a red or orange dot is for cards and loans, and a green dot is for savings. If more than one group has a payment on the same day, the dot shows the largest payment.
+
+If a payment has no due day, the chart shows it on the last day. If Straightline does not know a balance, the page shows the days without the lines.
 
 ## See other pay periods
 
@@ -43,7 +58,7 @@ The result is the amount that is safe to spend. If your checking accounts do not
 
 ## Bills & Recurring
 
-This group contains the [recurring payments](recurring-payments.md) from each account and card. A payment for a loan is not in this group, because it counts with [the loan](#loans). The page shows the days that have a payment that is not paid yet. Scroll to the side to see more days. An earlier pay period shows the payments that were paid.
+This group contains the [recurring payments](recurring-payments.md) from each account and card. A payment for a loan is not in this group, because it counts with [the loan](#loans). The page shows the payments that are not paid yet, in the order of their days. One line shows the payments that are paid. If there is more than one, click the line to see them. An earlier pay period shows each payment that was paid.
 
 Some amounts are different each time. For these, Straightline uses the average of the last four charges.
 
@@ -55,7 +70,7 @@ This group has a section for each card and each loan. To add one, select **Add a
 
 Each card has its own section. The amounts are:
 
-- **Balance:** what you owe now, and how it changed in the last three months. You can enter it on the page of the account.
+- **Balance:** what you owe now. You can enter it on the page of the account.
 - **New spending:** your purchases with the card since the last payday, minus refunds.
 - **Minimum payment:** what the card company tells you to pay each month.
 - **Additional payment:** what you want to pay in addition to the minimum. It starts at zero.
@@ -89,7 +104,7 @@ If you send more than the plan tells you, the page shows the difference. Straigh
 
 Car loans, mortgages, HELOCs and all other loans are in the same group as your cards. The amounts for a loan are:
 
-- **Balance:** what you owe now, and how it changed in the last three months.
+- **Balance:** what you owe now.
 - **Regular payment:** what you pay each month.
 - **Additional payment:** what you want to pay in addition to the regular payment. It starts at zero.
 
@@ -97,7 +112,7 @@ Click the pencil on the loan to enter the interest rate and to select the regula
 
 ### The regular payment
 
-The regular payment is one of your [recurring payments](recurring-payments.md). It counts with its loan, and not in **Bills & Recurring**. Thus, the plan subtracts it only one time. The **Recurring** page and the calendar continue to show it.
+The regular payment is one of your [recurring payments](recurring-payments.md). It counts with its loan, and not in **Bills & Recurring**. Thus, the plan subtracts it only one time. The calendar continues to show it, but the list on the **Recurring** page does not.
 
 Straightline selects the payment automatically if one of these is true:
 
@@ -110,7 +125,7 @@ A payment that you make only one time can also go to a loan. Open the transactio
 
 ### A mortgage and its property value
 
-For a mortgage or a HELOC, you can enter the property value. The page then shows what is yours after the loan is subtracted. If two loans are for the same property, Straightline subtracts both.
+For a mortgage or a HELOC, you can enter the property value. The page then shows what is yours after the loan is subtracted. If two loans are for the same property, the page shows them together, and Straightline subtracts both.
 
 The property is an [account](accounts-and-net-worth.md), and it counts in your net worth. If you already added your house, select it. Do not add it again, because your net worth would count it two times.
 
@@ -160,14 +175,16 @@ Straightline compares the plan with the balance of your checking accounts. First
 - Savings that you did not move yet.
 - Money that must go to your cards and loans.
 
-If the result is less than the plan has, Straightline uses the smaller amount. **Not in checking** shows the difference. This check operates only if Straightline knows the balances.
+If the result is less than the plan has, Straightline uses the smaller amount. **Not in checking** on the **Overview** page shows the difference. This check operates only if Straightline knows the balances.
 
 ## Related
 
 - Decision: [Plan four amounts until payday](../decisions/0011-plan-until-payday.md)
 - Decision: [Plan is the first page, and each card has its own payment](../decisions/0012-plan-first-with-card-payments.md)
 - Decision: [Loans are next to the cards in the plan](../decisions/0013-loans-in-the-plan.md)
+- Decision: [One look for all pages, with colors that each person selects](../decisions/0014-one-look-with-choices.md)
 - Decision: [Count loan payments as spending](../decisions/0008-transfers-and-loan-payments.md)
+- Changelog: [A new look](../changelog/2026-12-27-new-look.md)
 - Changelog: [Loans in the plan, and an Income page](../changelog/2026-12-27-loans-and-income.md)
 - Changelog: [A new Plan page](../changelog/2026-12-27-new-plan-page.md)
 - Changelog: [A plan until the next payday](../changelog/2026-12-27-plan-until-payday.md)

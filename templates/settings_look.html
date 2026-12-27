@@ -1,0 +1,23 @@
+{% extends "app.html" %}
+{% block title %}Look{% endblock %}
+{% block at_settings %} class="on"{% endblock %}
+{% block tab_more %} aria-current="page"{% endblock %}
+{% block main %}
+{% include "_back.html" %}
+<header class="page-head"><h1>Look</h1><span>This is only for you. Others in your household choose their own.</span></header>
+{% if done == "saved" %}<div class="note done" role="status">{{ crate::ui::icon("check", 18, 2.2) }}<span>Saved.</span></div>{% endif %}
+<div class="settings">
+  <form class="card padded look-form" method="post" action="/settings/look" data-look hx-post="/settings/look" hx-trigger="change" hx-swap="none"><input type="hidden" name="csrf" value="{{ shell.csrf }}">
+    <fieldset><legend>Light or dark</legend>
+      <div class="choices">{% for (name, words) in crate::theme::MODES %}<label class="choice"><input type="radio" name="mode" value="{{ name }}"{% if shell.theme.mode == name %} checked{% endif %}>{{ words }}</label>{% endfor %}</div>
+    </fieldset>
+    {% for (field, title, chosen) in colors() %}
+    <fieldset><legend>{{ title }}</legend>
+      <div class="choices">{% for (name, words) in crate::theme::ACCENTS %}<label class="choice"><input type="radio" name="{{ field }}" value="{{ name }}"{% if chosen == name %} checked{% endif %}><span class="swatch theme-{{ field }} {{ field }}-{{ name }}"></span>{{ words }}</label>{% endfor %}</div>
+    </fieldset>
+    {% endfor %}
+    <p class="help">The color is for the logo, the number you look at first, and the charts. Bills, cards and savings keep their own colors.</p>
+    <noscript><div class="actions"><button class="btn pri">Save</button></div></noscript>
+  </form>
+</div>
+{% endblock %}

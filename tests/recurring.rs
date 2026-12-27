@@ -140,8 +140,10 @@ async fn finds_what_the_design_shows_in_the_demo() {
     assert_eq!(unsure, ["Corner Coffee"]);
     let cost = recurring::cost(&items).unwrap();
     let active: Vec<&Item> = items.iter().filter(|i| i.is_active()).collect();
-    let year = active.iter().map(|i| i.a_year().minor).sum();
-    assert_eq!((cost.count, cost.a_year), (active.len(), Money::usd(year)));
+    // What goes to a loan is not a cost. It's in the plan next to its loan.
+    let costs: Vec<&&Item> = active.iter().filter(|i| i.loan.is_none()).collect();
+    let year = costs.iter().map(|i| i.a_year().minor).sum();
+    assert_eq!((cost.count, cost.a_year), (costs.len(), Money::usd(year)));
     let some = active.iter().filter(|i| i.is_subscription());
     assert_eq!(some.map(|i| i.a_year().minor).sum::<i64>(), 146_752);
     // The only news is the price of StreamBox.
@@ -434,11 +436,11 @@ async fn the_page_can_confirm_dismiss_and_cancel() {
     let mut jon = server.ready().await;
     demo::fill(db, straightline_today()).await.unwrap();
     let page = jon.get("/recurring").await;
-    assert!(page.body.contains("recurring payments</h1>"));
     let cost = recurring::cost(&all(db).await).unwrap().a_month;
-    let words = format!("{} <small>a month", straightline::ui::whole(cost));
+    let words = format!(">{}</span>", straightline::ui::whole(cost));
     assert!(page.body.contains(&words));
-    assert!(page.body.contains("Corner Coffee, about $"));
+    assert!(page.body.contains("Is Corner Coffee recurring?"));
+    assert!(page.body.contains("Looks right"));
     assert!(
         jon.get("/overview")
             .await
@@ -449,7 +451,7 @@ async fn the_page_can_confirm_dismiss_and_cancel() {
     jon.submit("/recurring", "/recurring/confirm", &[])
         .await
         .location();
-    assert!(!jon.get("/recurring").await.body.contains("Track these"));
+    assert!(!jon.get("/recurring").await.body.contains("Looks right"));
     let stream = one(db, "StreamBox").await;
     let (id, day) = (stream.id.to_string(), stream.charges[2].day.to_string());
     let fields = [
@@ -480,6 +482,87 @@ async fn the_page_can_confirm_dismiss_and_cancel() {
     assert!(page.body.contains("Cancelled"));
     // Two that do the same are nothing to talk about.
     assert!(!page.body.contains("may do the same"));
+}
+
+#[tokio::test]
+async fn the_details_of_one_stay_open_after_a_change() {
+    let server = Server::start().await;
+    let db = &server.app.db;
+    let mut jon = server.ready().await;
+    demo::fill(db, straightline_today()).await.unwrap();
+    let id = one(db, "StreamBox").await.id;
+    let back = format!("/recurring?open={id}#item-{id}");
+    let open = format!("id=\"item-{id}\" name=\"item\" open>");
+    assert!(!jon.get("/recurring").await.body.contains(&open));
+
+    let path = format!("/recurring/{id}/remind");
+    let saved = jon.submit("/recurring", &path, &[("remind", "yes")]).await;
+    assert_eq!(saved.location(), back);
+    assert_eq!(one(db, "StreamBox").await.kind, Kind::Bill);
+    let page = jon.get(&format!("/recurring?open={id}")).await.body;
+    assert!(page.contains(&open));
+    jon.submit("/recurring", &path, &[]).await.location();
+    assert_eq!(one(db, "StreamBox").await.kind, Kind::Subscription);
+
+    // Without the switch in its fields, it's off. It then stays on the page, to turn on again.
+    let path = format!("/recurring/{id}/track");
+    let saved = jon.submit("/recurring", &path, &[("stay", "yes")]).await;
+    assert_eq!(saved.location(), back);
+    assert_eq!(one(db, "StreamBox").await.state, State::Dismissed);
+    let page = jon.get(&format!("/recurring?open={id}")).await.body;
+    assert!(page.contains(">Not counted</h2>") && page.contains(&open));
+    let fields = [("stay", "yes"), ("tracked", "yes")];
+    jon.submit("/recurring", &path, &fields).await.location();
+    assert_eq!(one(db, "StreamBox").await.state, State::Active);
+    for odd in ["x", "", "999999"] {
+        let page = jon.get(&format!("/recurring?open={odd}")).await;
+        assert_eq!(page.status, StatusCode::OK, "{odd}");
+    }
+}
+
+#[tokio::test]
+async fn the_page_agrees_with_the_plan_and_leaves_loans_to_it() {
+    let server = Server::start().await;
+    let db = &server.app.db;
+    let mut jon = server.ready().await;
+    let today = straightline_today();
+    demo::fill(db, today).await.unwrap();
+    let loan = one(db, "Car Loan Payment").await;
+    assert!(loan.loan.is_some());
+    let page = jon.get("/recurring").await.body;
+    assert!(!page.contains(&format!("id=\"item-{}\"", loan.id)));
+    assert!(!page.contains("Car Loan Payment"));
+    let now = straightline::plan::Plan::load(db, today)
+        .await
+        .unwrap()
+        .now();
+    let due = now.money(now.still_due());
+    assert!(page.contains(&format!(
+        ">Before payday, {}",
+        now.next_pay.unwrap().strftime("%b %-d")
+    )));
+    assert!(page.contains(&format!("<span class=\"pile-sum\">{due}</span>")));
+    assert!(page.contains("<span class=\"payday\">Payday</span>"));
+}
+
+#[tokio::test]
+async fn what_has_no_charges_left_waits_out_of_sight() {
+    let server = Server::start().await;
+    let db = &server.app.db;
+    let card = account(db, "Card").await;
+    let club = [(41, 900, "SOCK CLUB 12"), (11, 900, "SOCK CLUB 13")];
+    charge(db, card, &club).await;
+    let id = one(db, "Sock Club").await.id;
+    recurring::track(db, id, false).await.unwrap();
+    sqlx::query("DELETE FROM transactions")
+        .execute(db)
+        .await
+        .unwrap();
+    assert!(all(db).await.is_empty());
+    // Once its charges are back, so is what someone decided about it.
+    let again = account(db, "New card").await;
+    charge(db, again, &club).await;
+    assert_eq!(one(db, "Sock Club").await.state, State::Dismissed);
 }
 
 #[tokio::test]

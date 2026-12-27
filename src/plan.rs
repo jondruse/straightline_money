@@ -33,8 +33,6 @@ const PAY_DAYS: i64 = 100;
 /// What goals need is known for a month, and counted by the day.
 const MONTH_DAYS: i64 = 30;
 const YEAR_DAYS: i64 = 365;
-/// How far back the change of a card's balance goes.
-const TREND_MONTHS: i64 = 3;
 /// How far ahead to look for the day that a card or a goal is done.
 const FARTHEST_PAYOFF: i64 = 3 * YEAR_DAYS;
 /// The same for a loan, in months.
@@ -101,8 +99,6 @@ pub struct Card {
     pub before: Option<i64>,
     /// Now, or at the end of a period that is over.
     pub owed: Option<i64>,
-    /// How much more is owed than on an earlier day.
-    pub trend: Option<(Date, i64)>,
     /// Purchases minus refunds, with recurring payments.
     pub bought: i64,
     pub paid: i64,
@@ -158,6 +154,12 @@ impl Card {
             .saturating_sub(self.bought.max(0))
             .saturating_sub(self.pay_down())
             .max(0)
+    }
+
+    /// When the minimum is due, if some of it isn't paid yet.
+    pub fn next_due(&self) -> Option<Date> {
+        self.due
+            .filter(|_| self.minimum() > 0 && self.paid < self.minimum())
     }
 
     /// When the older balance is gone if people pay as much every time, and pay for new
@@ -230,7 +232,6 @@ pub struct Loan {
     pub kind: Kind,
     pub before: Option<i64>,
     pub owed: Option<i64>,
-    pub trend: Option<(Date, i64)>,
     /// What people want to pay in addition. The minimum and the due day only count if no
     /// recurring payment pays this loan.
     pub plan: CardPlan,
@@ -467,6 +468,8 @@ pub struct Period {
     pub held: Option<i64>,
     /// What they held before it started.
     pub held_before: Option<i64>,
+    /// What they held at the end of each day until today. Empty if nobody knows.
+    pub balances: Vec<i64>,
     /// All other purchases by category, the largest first.
     pub spent: Vec<(Option<Category>, i64)>,
 }
@@ -607,7 +610,7 @@ impl Period {
     }
 
     /// What the accounts have left after everything that still has to go out.
-    fn cash_left(&self) -> Option<i64> {
+    pub fn cash_left(&self) -> Option<i64> {
         Some(
             self.held?
                 .saturating_sub(self.still_due())
@@ -697,6 +700,8 @@ pub struct Plan {
     by_pay: bool,
     next_pay: Option<Date>,
     next_income: Option<(i64, bool)>,
+    /// All paydays that are close, with the next one first.
+    coming_pay: Vec<Date>,
     /// The first day of each period, oldest first. There is always one.
     starts: Vec<Date>,
 }
@@ -722,7 +727,8 @@ impl Plan {
         all.retain(|a| a.kind == Kind::Checking || !has_checking);
 
         let rows = rows(db, currency).await?;
-        let (mut starts, next) = paydays(&all, today);
+        let (mut starts, coming) = paydays(&all, today);
+        let next = coming.first().copied();
         let next_pay = next.map(|(day, ..)| day);
         let by_pay = !starts.is_empty() && next_pay.is_some();
         if !by_pay {
@@ -779,6 +785,7 @@ impl Plan {
             next_income: next
                 .filter(|_| by_pay)
                 .map(|(_, minor, about)| (minor, about)),
+            coming_pay: coming.iter().map(|c| c.0).filter(|_| by_pay).collect(),
             starts,
         })
     }
@@ -817,6 +824,11 @@ impl Plan {
         self.by_pay
     }
 
+    /// The paydays that are close, with the next one first.
+    pub fn coming_pay(&self) -> &[Date] {
+        &self.coming_pay
+    }
+
     /// The last day of a period.
     fn end(&self, place: usize) -> Date {
         let next = self.starts.get(place + 1).copied();
@@ -845,6 +857,20 @@ impl Plan {
         let knows = !self.counted.is_empty() && self.counted.iter().all(|a| a.has_balance);
         let all = self.counted.iter();
         knows.then(|| all.fold(0_i64, |sum, a| sum.saturating_add(a.opening)))
+    }
+
+    /// What they held at the end of each day until today.
+    fn balances(&self, start: Date, end: Date) -> Vec<i64> {
+        let days = start
+            .series(1.day())
+            .take_while(|day| *day <= end.min(self.today));
+        let on = |day| match day == self.today {
+            true => self.held(),
+            false => self.held_on(day),
+        };
+        days.map(on)
+            .collect::<Option<Vec<i64>>>()
+            .unwrap_or_default()
     }
 
     fn period(&self, place: usize) -> Period {
@@ -943,6 +969,7 @@ impl Plan {
             chosen_saving: chosen.and_then(|(_, minor)| *minor),
             held: self.held().filter(|_| is_now),
             held_before: self.held_on(start.saturating_sub(1.day())),
+            balances: self.balances(start, end),
             spent,
         }
     }
@@ -962,7 +989,6 @@ impl Plan {
                 name: name.clone(),
                 before: owed(start.saturating_sub(1.day())),
                 owed: owed(end),
-                trend: trend(card, end),
                 bought: mine().fold(0, |sum, r| sum.saturating_add(r.bought)),
                 paid: mine().fold(0, |sum, r| sum.saturating_add(r.paid)),
                 plan,
@@ -1023,7 +1049,6 @@ impl Plan {
                 kind: loan.kind,
                 before: owed(loan, start.saturating_sub(1.day())),
                 owed: owed(loan, end),
-                trend: trend(loan, end),
                 plan,
                 regular,
                 payments,
@@ -1169,14 +1194,6 @@ impl Plan {
         })
         .collect()
     }
-}
-
-/// How much more an account owes than some months before.
-fn trend(account: &worth::Account, end: Date) -> Option<(Date, i64)> {
-    let from = end.saturating_sub(TREND_MONTHS.months());
-    let from = from.max(account.since()?);
-    let more = account.on(from)?.saturating_sub(account.on(end)?);
-    (from < end).then_some((from, more))
 }
 
 impl Row {
@@ -1404,17 +1421,18 @@ async fn rows(db: &SqlitePool, currency: Currency) -> Result<Vec<Row>> {
     found.into_iter().map(read).collect()
 }
 
-/// The days that the main pay came, and when it comes next with how much. With more than one regular income,
-/// the one that brings the most decides.
-fn paydays(counted: &[Account], today: Date) -> (Vec<Date>, Option<(Date, i64, bool)>) {
+/// The days that the main pay came, and when it comes next with how much. With more than one
+/// regular income, the one that brings the most decides.
+fn paydays(counted: &[Account], today: Date) -> (Vec<Date>, Vec<(Date, i64, bool)>) {
     let pay = |m: &&Move| m.reason == Reason::Income;
     let past = || counted.iter().flat_map(|a| &a.past).filter(pay);
     let coming = || counted.iter().flat_map(|a| &a.moves).filter(pay);
     let last = today.saturating_add(FARTHEST_PAYDAY.days());
     let next_of = |name: &str| {
-        let mine = coming().filter(|m| m.name.eq_ignore_ascii_case(name));
-        let next = mine.min_by_key(|m| m.day).filter(|m| m.day <= last);
-        next.map(|m| (m.day, m.minor, m.about))
+        let mine = coming().filter(|m| m.name.eq_ignore_ascii_case(name) && m.day <= last);
+        let mut mine: Vec<_> = mine.map(|m| (m.day, m.minor, m.about)).collect();
+        mine.sort_by_key(|m| m.0);
+        mine
     };
     let brings = |name: &str| {
         let since = today.saturating_sub(PAY_DAYS.days());
@@ -1423,10 +1441,10 @@ fn paydays(counted: &[Account], today: Date) -> (Vec<Date>, Option<(Date, i64, b
     };
     let names = coming().map(|m| m.name.as_str());
     let main = names
-        .filter(|name| next_of(name).is_some())
+        .filter(|name| !next_of(name).is_empty())
         .max_by_key(|name| brings(name));
     let Some(main) = main else {
-        return (Vec::new(), None);
+        return (Vec::new(), Vec::new());
     };
     let mine = past().filter(|m| m.day <= today && m.name.eq_ignore_ascii_case(main));
     let mut days: Vec<Date> = mine.map(|m| m.day).collect();

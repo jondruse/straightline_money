@@ -47,5 +47,5 @@ Straightline sends no usage data. It connects only to SimpleFIN, if you connect 
 ## Third-party files
 
 - `assets/htmx.min.js` is [htmx](https://htmx.org) (0BSD).
-- The fonts are [Geist and Geist Mono](https://github.com/vercel/geist-font) (OFL 1.1, in `assets/fonts/OFL.txt`).
+- The fonts are [Hanken Grotesk](https://github.com/marcologous/hanken-grotesk) (OFL 1.1, in `assets/fonts/OFL-Hanken-Grotesk.txt`) and [Geist Mono](https://github.com/vercel/geist-font) (OFL 1.1, in `assets/fonts/OFL-Geist.txt`).
 - The icons in `src/ui.rs` are from [Lucide](https://lucide.dev) (ISC).

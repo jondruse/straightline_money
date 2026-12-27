@@ -9,7 +9,7 @@ use std::{
 };
 
 use anyhow::Result;
-use jiff::{Timestamp, ToSpan, civil::Date, tz::TimeZone};
+use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use sqlx::{FromRow, SqliteConnection, SqlitePool};
 
 use crate::{
@@ -784,14 +784,6 @@ impl Item {
         })
     }
 
-    /// How much the price went up, if it's still news.
-    pub fn risen(&self, today: impl Borrow<Date>) -> Option<Money> {
-        match self.increase(*today.borrow())? {
-            Flag::WentUp { from, to, .. } => Some(self.money(to - from)),
-            _ => None,
-        }
-    }
-
     /// What people should know, without what they have dealt with.
     pub fn flags(&self, today: Date) -> Vec<Flag> {
         let mut flags = Vec::new();
@@ -912,6 +904,10 @@ pub async fn load(db: &SqlitePool) -> Result<Vec<Item>> {
     let mut items = Vec::with_capacity(rows.len());
     for row in rows {
         let mine = by_item.remove(&row.id).unwrap_or_default();
+        if mine.is_empty() && !row.by_hand && row.amount.is_none() {
+            // Its accounts were deleted. What people decided waits here in case it comes back.
+            continue;
+        }
         let last = mine.last();
         let account_id = last.map(|(c, _)| c.account_id).or(row.account_id);
         let account = accounts.iter().find(|a| Some(a.0) == account_id);
@@ -991,9 +987,9 @@ pub struct Cost {
     pub left_out: usize,
 }
 
-/// Adds up the active ones.
+/// Adds up the active ones. A payment for a loan counts with its loan.
 pub fn cost(items: &[Item]) -> Option<Cost> {
-    let active = || items.iter().filter(|i| i.is_active());
+    let active = || items.iter().filter(|i| i.is_active() && i.loan.is_none());
     let currency = active().next()?.currency;
     let mut cost = Cost {
         count: 0,
@@ -1022,6 +1018,21 @@ pub async fn track(db: &SqlitePool, id: i64, tracked: bool) -> sqlx::Result<()> 
     };
     sqlx::query("UPDATE recurring SET state = ?, decided = 1, cancelled_on = NULL WHERE id = ?")
         .bind(state.name())
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Whether to say so before it's due.
+pub async fn remind(db: &SqlitePool, id: i64, wanted: bool) -> sqlx::Result<()> {
+    let kind = if wanted {
+        Kind::Bill
+    } else {
+        Kind::Subscription
+    };
+    sqlx::query("UPDATE recurring SET kind = ? WHERE id = ?")
+        .bind(kind.name())
         .bind(id)
         .execute(db)
         .await?;
@@ -1152,14 +1163,6 @@ pub async fn oldest(db: &SqlitePool) -> Result<Option<Date>> {
     Ok(day.map(|d| d.parse()).transpose()?)
 }
 
-/// The five weeks to show, starting on a Sunday. On a Saturday, that is tomorrow.
-pub fn five_weeks(today: Date) -> Vec<Date> {
-    let tomorrow = today.saturating_add(1.days());
-    let back = i64::from(tomorrow.weekday().to_sunday_zero_offset());
-    let start = tomorrow.saturating_sub(back.days());
-    (0..35).map(|n| start.saturating_add(n.days())).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1185,17 +1188,5 @@ mod tests {
     fn makes_names_readable() {
         assert_eq!(readable("STREAMBOX.COM VIDEO"), "Streambox.com Video");
         assert_eq!(readable("PlayPort"), "PlayPort");
-    }
-
-    #[test]
-    fn five_weeks_start_with_what_is_next() {
-        use jiff::civil::date;
-        // A Saturday, as in the designs.
-        let weeks = five_weeks(date(2026, 12, 26));
-        assert_eq!(
-            (weeks[0], weeks[34]),
-            (date(2026, 12, 27), date(2027, 1, 30))
-        );
-        assert_eq!(five_weeks(date(2026, 12, 30))[0], date(2026, 12, 27));
     }
 }
