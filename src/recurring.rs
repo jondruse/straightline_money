@@ -653,6 +653,19 @@ impl Item {
             .collect()
     }
 
+    /// What it charged between two days, both included.
+    pub fn charges_in(&self, from: Date, to: Date) -> impl Iterator<Item = &Charge> {
+        let is_shown = matches!(self.state, State::Active | State::Cancelled);
+        let all = self.charges.iter();
+        all.filter(move |c| is_shown && (from..=to).contains(&c.day))
+    }
+
+    /// The day it should have charged by now, while it can still come.
+    pub fn late(&self, today: Date) -> Option<Date> {
+        let expected = self.every.after(self.last()?.day, 1);
+        (self.is_active() && expected < today && self.missed().is_none()).then_some(expected)
+    }
+
     /// What it was expected to cost between two days, and the next day there that it's due.
     /// A charge counts at the price from before it, so that an increase shows.
     pub fn planned(&self, from: Date, to: Date, today: Date) -> (i64, Option<Date>) {

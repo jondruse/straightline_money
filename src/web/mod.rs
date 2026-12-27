@@ -8,6 +8,7 @@ mod accounts;
 mod address;
 mod assets;
 mod budget;
+mod calendar;
 mod categories;
 mod goals;
 mod household;
@@ -135,6 +136,9 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/subscriptions/{id}/cancel", post(recurring::cancel))
         .route("/subscriptions/{id}/merge", post(recurring::merge))
         .route("/subscriptions/{id}/delete", post(recurring::delete))
+        .route("/calendar", get(calendar::page))
+        .route("/calendar/link", post(calendar::renew))
+        .route("/calendar/link/delete", post(calendar::turn_off))
         .route("/budget", get(budget::page))
         .route(
             "/budget/plan",
@@ -175,6 +179,8 @@ pub fn router(app: Arc<App>) -> Router {
         .layer(DefaultBodyLimit::disable())
         // Outside the form check, so the health check and assets never get cookies.
         .route("/health", get(health))
+        // Calendar apps can't sign in, so the address itself is the secret.
+        .route("/feeds/{file}", get(calendar::feed))
         .route("/assets/{*path}", get(assets::serve))
         .layer(middleware::from_fn(secure_headers))
         .with_state(app)

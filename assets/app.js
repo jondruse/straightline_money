@@ -85,3 +85,36 @@ for (const form of document.querySelectorAll("form[data-busy]")) {
     button.disabled = false;
   });
 }
+
+// Shows the balance on the day under the pointer.
+for (const plot of document.querySelectorAll("[data-points]")) {
+  const card = plot.closest("section");
+  const label = card.querySelector("[data-chart-label]");
+  const value = card.querySelector("[data-chart-value]");
+  const guide = plot.querySelector(".chart-guide");
+  const dot = plot.querySelector(".chart-dot");
+  const usual = [label.textContent, value.textContent, dot.getAttribute("cx"), dot.getAttribute("cy")];
+  const points = plot.dataset.points.split(";").map((point) => point.split("|"));
+  const show = ([words, amount, x, y], guided) => {
+    label.textContent = words;
+    value.textContent = amount;
+    dot.setAttribute("cx", x);
+    dot.setAttribute("cy", y);
+    guide.setAttribute("x1", x);
+    guide.setAttribute("x2", x);
+    guide.style.visibility = guided ? "visible" : "";
+  };
+  const move = (event) => {
+    const box = plot.getBoundingClientRect();
+    const share = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
+    const place = Math.round(share * (points.length - 1));
+    const [day, amount, y] = points[place];
+    const words = place === 0 ? "Today" : `On ${day}`;
+    show([words, amount, `${(place / Math.max(1, points.length - 1)) * 100}%`, y], true);
+  };
+  plot.addEventListener("pointermove", move);
+  plot.addEventListener("pointerdown", move);
+  for (const end of ["pointerleave", "pointercancel"]) {
+    plot.addEventListener(end, () => show(usual, false));
+  }
+}

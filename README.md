@@ -2,7 +2,7 @@
 
 An open source, self-hosted money tracker. One small binary, one SQLite file, and no telemetry.
 
-This is an early build. So far it has household logins, bank sync, file import, transactions, categories and rules. Budgets, bills and reports are still to come.
+This is an early build. So far it has household logins, bank sync, file import, transactions, categories, subscriptions, bills, a forecast, budgets and goals. Reports and alerts are still to come.
 
 ## Run it
 
@@ -40,6 +40,12 @@ docker compose restart straightline
 Straightline finds charges that repeat every week, two weeks, month, three months or year, including bills with a different amount each time. Subscriptions asks you to check the list, then tells you about new ones, higher prices, missed charges, yearly renewals, services that overlap, and charges after you cancel. You can add free trials by hand.
 
 Yearly charges need more than a year of history. Banks often send only 90 days through SimpleFIN, so import an older file for those. Straightline helps you cancel, but it can't cancel anything for you.
+
+## Calendar and forecast
+
+Calendar shows when bills and paydays fall, and what each checking and savings account will probably hold for up to three months. The forecast starts from the latest balance and counts bills, regular income, regular transfers and card payments, and average everyday spending. It's an estimate: it can't know about one-off costs.
+
+Each person can make a secret link that adds the bills to Apple Calendar, Google Calendar or any other app that reads iCalendar feeds. The link shows each bill’s name, date, amount and paying account, and nothing else. Google reads it from the internet, so that only works if your server can be reached from there.
 
 ## Budget and goals
 

@@ -6,7 +6,7 @@ use axum::{
     response::{Html, IntoResponse, Response},
 };
 
-use jiff::civil::Date;
+use jiff::{ToSpan, civil::Date};
 use serde::Deserialize;
 
 use super::{AppState, Csrf, Me, Result, Token, address::Address, render};
@@ -14,7 +14,7 @@ use crate::{
     accounts::{self, Listed},
     auth::User,
     budget::{self, Books, Budget, Part},
-    household as people,
+    forecast, household as people,
     money::Money,
     recurring,
     recurring::Flag,
@@ -65,12 +65,75 @@ struct Home {
     recent: Vec<Transaction>,
     count: usize,
     subscriptions: Option<recurring::Cost>,
+    /// What is due in the next week.
+    week: Option<Week>,
     /// Flexible spending this month, if there is a budget.
     budget: Option<Budget>,
     /// The month to set a first budget for, if there is none.
     to_plan: Option<Date>,
     /// The latest price increase that nobody has dealt with.
     went_up: Option<Increase>,
+}
+
+struct Week {
+    due: Vec<Due>,
+    /// All of it together, unless the currencies differ.
+    total: Option<Money>,
+    /// The account that will hold the least, and how much.
+    lowest: Option<(String, Money, Date)>,
+}
+
+struct Due {
+    id: i64,
+    name: String,
+    look: String,
+    price: String,
+    day: Date,
+}
+
+impl Week {
+    async fn load(app: &super::App, items: &[recurring::Item]) -> Result<Option<Self>> {
+        let today = today();
+        let end = today.saturating_add(7.days());
+        let mut due = Vec::new();
+        let mut total: Option<Money> = None;
+        let mut same_currency = true;
+        for item in items {
+            for day in item.due(today, end) {
+                due.push(Due {
+                    id: item.id,
+                    name: item.name.clone(),
+                    look: item.look().to_owned(),
+                    price: item.price(),
+                    day,
+                });
+                let sum = total.get_or_insert(item.money(0));
+                same_currency &= sum.currency == item.currency;
+                sum.minor = sum.minor.saturating_add(item.cents());
+            }
+        }
+        if due.is_empty() {
+            return Ok(None);
+        }
+        due.sort_by_key(|d| d.day);
+        let accounts = forecast::load(&app.db, items, today, end).await?;
+        let lowest = accounts.iter().filter_map(|a| {
+            let (day, minor) = a.lowest(today, end)?;
+            Some((
+                a.kind != accounts::Kind::Checking || minor >= 0,
+                a,
+                day,
+                minor,
+            ))
+        });
+        // One that runs out comes first. Otherwise it's the one that pays for most things.
+        let lowest = lowest.min_by_key(|(is_fine, ..)| *is_fine);
+        Ok(Some(Self {
+            due,
+            total: total.filter(|_| same_currency),
+            lowest: lowest.map(|(_, a, day, minor)| (a.name.clone(), a.money(minor), day)),
+        }))
+    }
 }
 
 struct Increase {
@@ -118,6 +181,7 @@ pub async fn home(
     let budget = books.month(budget::first(today()));
     let next = budget::month_to_plan(today());
     render(Home {
+        week: Week::load(&app, &items).await?,
         to_plan: books.number(next).is_none().then_some(next),
         budget: Some(budget).filter(|b| b.number.is_some()),
         went_up: increases.max_by_key(|i| i.day),

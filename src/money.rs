@@ -97,6 +97,11 @@ impl Money {
         Ok(Self { minor, currency })
     }
 
+    /// The same amount without its sign.
+    pub fn size(self) -> Self {
+        Self::new(self.minor.saturating_abs(), self.currency)
+    }
+
     pub fn checked_add(self, other: Self) -> Result<Self> {
         ensure!(
             self.currency == other.currency,

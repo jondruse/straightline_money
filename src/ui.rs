@@ -88,6 +88,9 @@ pub fn icon(name: &str, size: u8, stroke: f32) -> Icon {
         "goal" => {
             r#"<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>"#
         }
+        "calendar" => {
+            r#"<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>"#
+        }
         "more" => r#"<path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/>"#,
         "next" => r#"<path d="m9 18 6-6-6-6"/>"#,
         "external" => {

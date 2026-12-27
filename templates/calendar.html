@@ -1,0 +1,71 @@
+{% extends "app.html" %}
+{% block title %}Calendar{% endblock %}
+{% block at_calendar %} class="on" aria-current="page"{% endblock %}
+{% block tab_more %} aria-current="page"{% endblock %}
+{% block main %}
+<header class="page-head"><h1>Calendar</h1></header>
+{% if let Some(c) = chart %}
+<section class="ink forecast" aria-labelledby="forecast">
+  <div class="forecast-head">
+    <div class="total"><h2 class="ink-label" id="forecast"><span data-chart-label>{{ c.name }} at its lowest, on {{ c.lowest.0.strftime("%B %-d") }}</span></h2><b data-chart-value>{{ crate::ui::whole(c.lowest.1) }}</b></div>
+    <div class="actions">
+      {% if choices.len() > 1 %}<nav class="seg" aria-label="Account">{% for (id, name) in choices %}<a href="{{ link(*id, *ahead) }}"{% if *id == c.account %} aria-current="true"{% endif %}>{{ name }}</a>{% endfor %}</nav>{% endif %}
+      <nav class="seg" aria-label="How far ahead"><a href="{{ link(c.account, 1) }}"{% if ahead == 1 %} aria-current="true"{% endif %}>1 month</a><a href="{{ link(c.account, 3) }}"{% if ahead == 3 %} aria-current="true"{% endif %}>3 months</a></nav>
+    </div>
+  </div>
+  {% if c.lowest.1.minor < 0 %}<p class="note attention">{{ crate::ui::icon("alert", 18, 2.2) }}<span>{{ c.name }} may drop below zero. Move money in, or see what can wait.</span></p>{% endif %}
+  <div class="chart">
+    <svg class="chart-ticks" aria-hidden="true">{% for (y, words) in c.ticks %}<text x="100%" y="{{ y }}" dy="4" text-anchor="end">{{ words }}</text>{% endfor %}</svg>
+    <svg class="chart-plot" role="img" aria-label="{{ c.name }} goes from {{ crate::ui::whole(c.now) }} today to about {{ crate::ui::whole(c.end.1) }} on {{ c.end.0.strftime("%B %-d") }}" data-points="{{ c.points }}">
+      {% for (y, _) in c.ticks %}<line class="chart-rule" x1="0" x2="100%" y1="{{ y }}" y2="{{ y }}"/>{% endfor %}
+      <svg viewBox="0 0 1000 200" preserveAspectRatio="none" width="100%" height="100%"><path class="chart-area" d="{{ c.area }}"/><path class="chart-line" d="{{ c.line }}" vector-effect="non-scaling-stroke"/></svg>
+      <line class="chart-guide" y1="0" y2="100%"/>
+      <circle class="chart-dot" cx="{{ c.dot.0 }}" cy="{{ c.dot.1 }}" r="5"/>
+    </svg>
+    <div class="chart-days"><span>Today</span><span>{{ c.middle.strftime("%b %-d") }}</span><span>{{ c.end.0.strftime("%b %-d") }}</span></div>
+  </div>
+  <div class="figure"><span>Today <strong>{{ crate::ui::whole(c.now) }}</strong></span><span>{{ c.end.0.strftime("%B %-d") }} <strong>{{ crate::ui::whole(c.end.1) }}</strong></span></div>
+  <p class="ink-note">This counts your bills, regular income and transfers{% if let Some(a_day) = c.a_day %}, and everyday spending of about {{ crate::ui::whole(*a_day) }} a day, as it’s been lately{% endif %}.{% if let Some(day) = c.old %} The newest data in this account is from {{ day.strftime("%B %-d") }}.{% endif %}</p>
+  {% if !c.rows.is_empty() %}
+  <details><summary>See what’s expected each day</summary>
+    <div class="scroll"><table class="plan"><thead><tr><th scope="col">Day</th><th scope="col">What</th><th scope="col">Change</th><th scope="col">Left</th></tr></thead>
+      <tbody>{% for (day, what, change, left) in c.rows %}<tr><th scope="row">{{ day.strftime("%b\u{a0}%-d") }}</th><td>{{ what }}</td><td>{% if change.minor > 0 %}+{% endif %}{{ change }}</td><td>{{ left }}</td></tr>{% endfor %}</tbody></table></div>
+  </details>
+  {% endif %}
+</section>
+{% else %}
+<section class="card padded"><h2>No forecast yet</h2><p>Straightline can show what your accounts will hold once it knows the balance of a checking or savings account.</p><div><a class="btn" href="/accounts">Go to accounts</a></div></section>
+{% endif %}
+<div class="two">
+  <section class="card clip" aria-labelledby="month">
+    <div class="group-head"><h2 id="month">{{ month.strftime("%B %Y") }}</h2><div class="actions">{% if let Some(m) = previous %}<a class="btn" href="{{ month_link(m) }}#month">{{ m.strftime("%b") }}</a>{% endif %}{% if let Some(m) = next %}<a class="btn" href="{{ month_link(m) }}#month">{{ m.strftime("%b") }}</a>{% endif %}</div></div>
+    <div class="month"><b>Sun</b><b>Mon</b><b>Tue</b><b>Wed</b><b>Thu</b><b>Fri</b><b>Sat</b>
+      {% for cell in cells %}<div class="{% if cell.date.month() != month.month() %}outside{% else if cell.date == today %}is-today{% endif %}"><time datetime="{{ cell.date }}">{{ cell.date.day() }}</time>
+        {% for place in cell.entries %}{% let e = entries[*place] %}{% if let Some(id) = e.item %}<a class="event{% if e.is_over(*today) %} past{% endif %}" href="/subscriptions/{{ id }}" title="{{ e.name }}, {{ e.price }}"><span class="look tiny look-{{ e.look }}">{{ crate::ui::icon(e.look, 12, 2.0) }}</span><span>{{ e.name }}</span></a>{% else %}<span class="event{% if e.is_over(*today) %} past{% endif %}" title="{{ e.name }}, {{ e.price }}"><span class="look tiny look-{{ e.look }}">{{ crate::ui::icon(e.look, 12, 2.0) }}</span><span>{{ e.name }}</span></span>{% endif %}{% endfor %}</div>
+      {% endfor %}
+    </div>
+  </section>
+  <aside class="column">
+    <section class="card clip" aria-labelledby="listed">
+      <div class="group-head"><h2 id="listed">{% if is_this_month() %}Still to come in {{ month.strftime("%B") }}{% else %}{{ month.strftime("%B") }}{% endif %}</h2></div>
+      {% let all = listed() %}
+      {% for e in all.iter() %}
+      {% if let Some(id) = e.item %}<a class="row slim" href="/subscriptions/{{ id }}">{% else %}<div class="row slim">{% endif %}<span class="look look-{{ e.look }}">{{ crate::ui::icon(e.look, 18, 2.0) }}</span><span class="row-words"><span>{{ e.name }}</span><small>{{ e.words() }}</small></span><span class="sum{% if e.comes_in() %} plus{% endif %}">{{ e.price }}</span>{% if e.item.is_some() %}</a>{% else %}</div>{% endif %}
+      {% endfor %}
+      {% if all.is_empty() %}<p class="card-foot help">Nothing{% if is_this_month() %} more{% endif %}.</p>{% endif %}
+    </section>
+    <section class="card padded" id="feed" aria-labelledby="feed-title">
+      <div><h2 id="feed-title">Bills in your calendar app</h2><span class="help">{% if feed.is_some() %}Subscribe to this link in Apple Calendar, Google Calendar or any other.{% else %}Get a link that Apple Calendar, Google Calendar and others can subscribe to.{% endif %}</span></div>
+      {% if let Some(f) = feed %}
+      <div class="link-row"><input id="link" class="in mono" readonly aria-label="Calendar link" value="{{ f.link }}"><button type="button" class="btn pri copy-link" data-copy="link" hidden>{{ crate::ui::icon("copy", 17, 1.9) }}<span aria-live="polite">Copy link</span></button><a class="btn" href="{{ f.open }}">Open in an app</a></div>
+      {% if f.reach == Reach::ThisComputer %}<p class="help">This link only works on this computer. For others, open Straightline at your server’s network address first.</p>
+      {% else if f.reach == Reach::HomeNetwork %}<p class="help">This works for apps on your home network or VPN. Google Calendar reads links from the internet, so it can’t open this one.</p>{% endif %}
+      <p class="help">Anyone with this link can see your bills, so keep it to yourself.</p>
+      <div class="quiet-actions"><form method="post" action="/calendar/link"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="quiet">Make a new link</button></form><form method="post" action="/calendar/link/delete"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="quiet">Turn it off</button></form></div>
+      {% else %}
+      <form method="post" action="/calendar/link"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn">Make a link</button></form>
+      {% endif %}
+    </section>
+  </aside>
+</div>
+{% endblock %}
