@@ -12,6 +12,12 @@ The chart shows a maximum of 13 pay periods, and what the next payday can bring.
 
 The list shows the last seven pay periods. For all of them, select **Older pay periods**.
 
+## The sources of a pay period
+
+Each pay period shows its total, its largest source, and the number of other sources. Select it to see one line for each source, with the largest first. If there are more than seven sources, the six largest are in view and the others are below **smaller sources**.
+
+Deposits from the same payee are together in one line. Straightline removes the reference numbers and codes that banks add, so the name is short. Select a source to see each deposit, with its full description, its day and its account.
+
 ## What counts
 
 The totals are the same as the income in the [plan](plan.md#income). Money that arrived but is not income is below **Not counted**. Each entry there shows the reason:
@@ -27,7 +33,7 @@ A transfer between two accounts that Straightline knows is not on this page. Mon
 
 ## Correct the income
 
-- If an entry is not income, select **Not income**. Straightline then marks it as a transfer.
+- If a deposit is not income, select its pay period and its source, and then **Not income**. Straightline then marks it as a transfer.
 - If an entry below **Not counted** is income, select **Count it**. Straightline then gives it the category **Income**.
 
 If the entry is a refund, select its name, and then a category for spending.

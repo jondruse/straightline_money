@@ -18,7 +18,7 @@ use super::{
     transactions::safe_back,
 };
 use crate::{
-    income::{self, Deposit, Period},
+    income::{self, Deposit, Period, Source},
     money::Money,
     plan::Plan,
     ui,
@@ -27,10 +27,11 @@ use crate::{
 const PAGE: &str = "/income";
 
 /// How many periods the chart shows, which is half a year for most people, and how many the
-/// list shows at first. The details of the newest ones are open.
+/// list shows at first. The details of the newest one are open.
 const BARS: usize = 13;
 const LISTED: usize = 7;
-const OPEN: usize = 2;
+/// How many sources of a period are always in view. One more doesn't hide just that one.
+const SOURCES: usize = 6;
 /// How many entries that don't count are always in view.
 const OTHERS: usize = 6;
 const HEIGHT: i64 = 200;
@@ -59,11 +60,25 @@ struct Bar {
 }
 
 struct Listed {
-    period: Period,
+    start: Date,
+    total: Money,
     days: String,
-    /// The payees: "Paycheck, Side work"
-    names: String,
+    /// The largest sources.
+    sources: Vec<Source>,
+    smaller: Vec<Source>,
     is_open: bool,
+}
+
+impl Listed {
+    fn smaller_total(&self) -> Money {
+        let sum = self.smaller.iter().map(|s| s.total.minor);
+        Money::new(sum.fold(0, i64::saturating_add), self.total.currency)
+    }
+
+    /// How many sources there are besides the largest.
+    fn more(&self) -> usize {
+        (self.sources.len() + self.smaller.len()).saturating_sub(1)
+    }
 }
 
 #[derive(Template)]
@@ -146,20 +161,6 @@ fn bars(plan: &Plan, periods: &[Period], listed: usize, today: Date) -> Vec<Bar>
     all
 }
 
-/// "Paycheck, Side work"
-fn names(period: &Period) -> String {
-    let mut names: Vec<&str> = Vec::new();
-    for deposit in period.income.iter().rev() {
-        if !names.contains(&deposit.payee.as_str()) {
-            names.push(&deposit.payee);
-        }
-    }
-    if names.is_empty() {
-        return "Nothing came in".into();
-    }
-    names.join(", ")
-}
-
 pub async fn page(
     State(app): AppState,
     Extension(Csrf(csrf)): Token,
@@ -205,18 +206,22 @@ pub async fn page(
         .collect();
     let hidden_others = others.split_off(others.len().min(OTHERS));
     let open: Option<Date> = asked.open.parse().ok();
-    let list = periods
-        .into_iter()
-        .enumerate()
-        .map(|(place, period)| Listed {
+    let list = periods.into_iter().enumerate().map(|(place, period)| {
+        let mut sources = income::sources(period.income);
+        let smaller = if sources.len() > SOURCES + 1 {
+            sources.split_off(SOURCES)
+        } else {
+            Vec::new()
+        };
+        Listed {
+            start: period.start,
+            total: period.total,
             days: span((period.start, period.end), today),
-            names: names(&period),
-            is_open: match open {
-                Some(day) => day == period.start,
-                None => place < OPEN,
-            },
-            period,
-        });
+            sources,
+            smaller,
+            is_open: open.map_or(place == 0, |day| day == period.start),
+        }
+    });
     render(Page {
         shell: Shell::load(&app, &headers, csrf).await?,
         today,

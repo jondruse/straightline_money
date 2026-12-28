@@ -813,12 +813,26 @@ progress.save::-moz-progress-bar { background: var(--save); }
 .chart-key i { width: 14px; height: 14px; border-top: 3px solid var(--line); background: var(--fill); }
 .chart-key .extra { background: var(--line); }
 .income .it > summary { grid-template-columns: minmax(0, 1fr) auto 20px; }
-.inn { margin: 0; padding: 0 16px 14px; list-style: none; }
-.inn li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto; align-items: center; gap: 16px; padding: 10px 0; border-top: 1px solid var(--hair); }
-.inn li.mut { display: block; }
-.inn b { font-size: 16px; font-weight: 600; }
-.inn .ic { color: var(--mut); }
+.main-source { display: flex; gap: 8px; }
+.main-source > :first-child, .source .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.main-source > :last-child { flex: none; }
+.main-source > :only-child { flex: 0 1 auto; }
+.inn { padding: 0 16px 14px; }
+.inn details { border-top: 1px solid var(--hair); }
+.inn summary { display: grid; grid-template-columns: minmax(0, 1fr) auto 16px; align-items: center; gap: 16px; min-height: 56px; padding: 8px 0; cursor: pointer; list-style: none; }
+.inn summary::-webkit-details-marker { display: none; }
+.inn summary:hover .name, .smaller > summary:hover span { text-decoration: underline; text-underline-offset: 4px; }
+.inn summary .icon { color: var(--mut); }
+.inn details[open] > summary > .icon { transform: rotate(180deg); }
+.inn b { font-size: 15px; font-weight: 600; }
 .inn .mut { font-size: 14px; }
+.smaller > summary, .smaller > summary b { color: var(--mut); }
+.source[open] .name { white-space: normal; overflow-wrap: anywhere; }
+.source ul { margin: 0 0 12px; padding: 0 16px; border-radius: 4px; background: var(--ctl); list-style: none; }
+.source li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 16px; padding: 12px 0; font-size: 14px; }
+.source li + li { border-top: 1px solid var(--hair); }
+.source li a { overflow-wrap: anywhere; }
+.source .btn { background: var(--panel); }
 .older { padding-top: 24px; }
 .line-up .nm { overflow-wrap: anywhere; }
 .yearly { padding: 0 16px; }
@@ -846,9 +860,9 @@ progress.save::-moz-progress-bar { background: var(--save); }
   .income .it > summary { grid-template-columns: minmax(0, 1fr) auto; }
   .asking .sure { padding: 4px 14px 20px; }
   .inn { padding: 0 14px 12px; }
-  .inn li { grid-template-columns: minmax(0, 1fr) auto; }
-  .inn .ic { display: none; }
-  .inn form { grid-column: 1 / -1; }
+  .source ul { padding: 0 12px; }
+  .source li { grid-template-columns: minmax(0, 1fr) auto; }
+  .source li form { grid-column: 1 / -1; }
   .more { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 8px 14px 20px; }
   .yearly { padding: 0; }
 }

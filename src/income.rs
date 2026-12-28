@@ -5,6 +5,7 @@ use jiff::civil::Date;
 use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 
 use crate::{
+    categories,
     money::Money,
     plan::{Plan, sounds_like_saving},
     transactions::{self, Decision, FLOW},
@@ -39,6 +40,11 @@ pub struct Deposit {
 }
 
 impl Deposit {
+    /// Who it's from, without the numbers and codes that banks add.
+    pub fn source(&self) -> String {
+        source_name(&self.payee)
+    }
+
     /// Why it isn't counted, for people.
     pub fn reason(&self) -> String {
         match &self.why {
@@ -58,6 +64,55 @@ pub struct Period {
     /// The newest first.
     pub income: Vec<Deposit>,
     pub others: Vec<Deposit>,
+}
+
+/// Everything from one payee in a period.
+pub struct Source {
+    pub name: String,
+    pub total: Money,
+    /// The newest first.
+    pub deposits: Vec<Deposit>,
+}
+
+/// "ZELLE FROM SAM" for "ZELLE FROM SAM 24981773012", and "SHOP LLC" for
+/// "SHOP LLC DES:PAYOUT ID:0012".
+fn source_name(payee: &str) -> String {
+    const CODES: [&str; 10] = [
+        "ppd", "ccd", "web", "id:", "ref", "ref:", "conf", "conf:", "trn:", "trace",
+    ];
+    let stem = categories::payee_stem(payee);
+    let is_code = |word: &str| {
+        let word = word.to_lowercase();
+        CODES.contains(&word.as_str()) || word.starts_with("des:") || word.starts_with("indn:")
+    };
+    // The first word is always a part of the name.
+    let words = stem.split(' ').enumerate();
+    let words = words.take_while(|(place, word)| *place == 0 || !is_code(word));
+    let words: Vec<&str> = words.map(|(_, word)| word).collect();
+    let name = words.join(" ");
+    let name = name.trim_end_matches([' ', '-', ',', ':', ';', '/']);
+    if name.is_empty() { payee.trim() } else { name }.to_owned()
+}
+
+/// Puts the deposits of each payee together, with the largest sum first.
+pub fn sources(income: Vec<Deposit>) -> Vec<Source> {
+    let mut all: Vec<Source> = Vec::new();
+    for deposit in income {
+        let name = deposit.source();
+        let same = all.iter_mut().find(|s| s.name.eq_ignore_ascii_case(&name));
+        if let Some(source) = same {
+            source.total.minor = source.total.minor.saturating_add(deposit.amount.minor);
+            source.deposits.push(deposit);
+        } else {
+            all.push(Source {
+                name,
+                total: deposit.amount,
+                deposits: vec![deposit],
+            });
+        }
+    }
+    all.sort_by_key(|s| std::cmp::Reverse(s.total.minor));
+    all
 }
 
 /// The pay periods of a plan, the newest first. They are months if no regular pay was found.
@@ -144,4 +199,49 @@ pub async fn choose(db: &SqlitePool, id: i64, is_income: bool) -> sqlx::Result<b
     // Without a category for income, money that comes in without one is income.
     let decision = category.map_or(Decision::NoCategory, Decision::Category);
     transactions::decide(db, id, decision).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deposits_of_one_payee_are_together() {
+        let deposit = |payee: &str, cents| Deposit {
+            id: 1,
+            day: jiff::civil::date(2026, 12, 23),
+            payee: payee.into(),
+            account: "Everyday Checking".into(),
+            category: None,
+            amount: Money::new(cents, crate::money::Currency::USD),
+            why: None,
+            is_regular: false,
+            can_count: true,
+        };
+        let all = sources(vec![
+            deposit("ZELLE FROM SAMPLE A 1001", 2_000),
+            deposit("Paycheck", 420_000),
+            deposit("Zelle from Sample A 1002", 3_000),
+        ]);
+        let all: Vec<_> = all
+            .iter()
+            .map(|s| (s.name.as_str(), s.total.minor, s.deposits.len()))
+            .collect();
+        let expected = [("Paycheck", 420_000, 1), ("ZELLE FROM SAMPLE A", 5_000, 2)];
+        assert_eq!(all, expected);
+    }
+
+    #[test]
+    fn names_have_no_codes_of_the_bank() {
+        for (payee, name) in [
+            ("Paycheck", "Paycheck"),
+            ("ZELLE FROM SAMPLE A 24981773012", "ZELLE FROM SAMPLE A"),
+            ("EXAMPLE SHOP LLC DES:PAYOUT ID:0012", "EXAMPLE SHOP LLC"),
+            ("VENMO CASHOUT PPD ID: 0000000001", "VENMO CASHOUT"),
+            ("PPD", "PPD"),
+            ("12345", "12345"),
+        ] {
+            assert_eq!(source_name(payee), name);
+        }
+    }
 }

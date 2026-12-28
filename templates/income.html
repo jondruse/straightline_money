@@ -3,7 +3,9 @@
 {% block at_income %} class="on" aria-current="page"{% endblock %}
 {% block tab_more %} aria-current="page"{% endblock %}
 {% macro choose(d, path, label, words) %}<form method="post" action="/income/{{ d.id }}/{{ path }}" hx-post="/income/{{ d.id }}/{{ path }}"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><input type="hidden" name="back" value="{{ back }}"><button class="btn" aria-label="{{ words }}">{{ label }}</button></form>{% endmacro %}
-{% macro other(d) %}<div class="look-at"><div class="line-up"><span><a class="nm plain" href="/transactions/{{ d.id }}?back={{ back|urlencode_strict }}">{{ d.payee }}</a><span class="mut">{{ crate::ui::short_day(d.day) }}. {{ d.reason() }}</span></span><span class="mut">{{ d.amount }}</span></div>{% if d.can_count %}<div class="actions">{% call choose(d, "count", "Count it", format!("Count {} as income", d.payee)) %}{% endcall %}</div>{% endif %}</div>{% endmacro %}
+{% macro other(d) %}<div class="look-at"><div class="line-up"><span><a class="nm plain" href="/transactions/{{ d.id }}?back={{ back|urlencode_strict }}">{{ d.source() }}</a><span class="mut">{{ crate::ui::short_day(d.day) }}. {{ d.reason() }}</span></span><span class="mut">{{ d.amount }}</span></div>{% if d.can_count %}<div class="actions">{% call choose(d, "count", "Count it", format!("Count {} as income", d.payee)) %}{% endcall %}</div>{% endif %}</div>{% endmacro %}
+{% macro source(s) %}<details class="source" data-key="{{ s.name }}"><summary><span class="col"><span class="name">{{ s.name }}</span><span class="mut">{% if s.deposits.len() > 1 %}{{ s.deposits.len() }} deposits{% else %}{% for d in s.deposits %}{{ d.day.strftime("%a, %b %-d") }}{% endfor %}{% endif %}</span></span><b>{{ s.total }}</b>{{ crate::ui::icon("down", 16, 2.0) }}</summary>
+<ul>{% for d in s.deposits %}<li data-key="{{ d.id }}"><span class="col"><a class="plain" href="/transactions/{{ d.id }}?back={{ back|urlencode_strict }}">{{ d.payee }}</a><span class="mut">{{ d.day.strftime("%a, %b %-d") }}, {{ d.account }}</span></span><b>{% if d.amount.minor > 0 %}+{% endif %}{{ d.amount }}</b>{% call choose(d, "leave-out", "Not income", format!("{} is not income", d.payee)) %}{% endcall %}</li>{% endfor %}</ul></details>{% endmacro %}
 {% block main %}
 {% if !has_accounts %}
 <header class="page-head"><h1>Income</h1></header>
@@ -31,12 +33,13 @@
       <section aria-labelledby="periods">
         <div class="pile-head"><h2 id="periods">By {% if by_pay %}pay period{% else %}month{% endif %}</h2></div>
         {% for p in periods %}
-        <details class="it" id="item-{{ p.period.start }}"{% if p.is_open && !p.period.income.is_empty() %} open{% endif %}>
-          <summary><span class="col"><span class="nm">{{ p.days }}</span><span class="mut">{{ p.names }}</span></span><b>{{ p.period.total }}</b>{{ crate::ui::icon("down", 18, 2.0) }}</summary>
-          <ul class="inn">
-            {% for d in p.period.income %}<li><span class="ic">{{ crate::ui::icon("income", 20, 1.8) }}</span><span class="col"><a class="plain" href="/transactions/{{ d.id }}?back={{ back|urlencode_strict }}">{{ d.payee }}</a><span class="mut">{{ d.day.strftime("%a, %b %-d") }}, {{ d.account }}</span></span><b>{% if d.amount.minor > 0 %}+{% endif %}{{ d.amount }}</b>{% call choose(d, "leave-out", "Not income", format!("{} is not income", d.payee)) %}{% endcall %}</li>{% endfor %}
-            {% if p.period.income.is_empty() %}<li class="mut">No income arrived in these days.</li>{% endif %}
-          </ul>
+        <details class="it" id="item-{{ p.start }}"{% if p.is_open && !p.sources.is_empty() %} open{% endif %}>
+          <summary><span class="col"><span class="nm">{{ p.days }}</span><span class="mut main-source">{% if let Some(s) = p.sources.first() %}<span>{{ s.name }}</span>{% if p.more() > 0 %}<span>+{{ p.more() }} more</span>{% endif %}{% else %}Nothing came in{% endif %}</span></span><b>{{ p.total }}</b>{{ crate::ui::icon("down", 18, 2.0) }}</summary>
+          <div class="inn">
+            {% for s in p.sources %}{% call source(s) %}{% endcall %}{% endfor %}
+            {% if !p.smaller.is_empty() %}<details class="smaller"><summary><span>{{ p.smaller.len() }} smaller sources</span><b>{{ p.smaller_total() }}</b>{{ crate::ui::icon("down", 16, 2.0) }}</summary>{% for s in p.smaller %}{% call source(s) %}{% endcall %}{% endfor %}</details>{% endif %}
+            {% if p.sources.is_empty() %}<p class="mut">No income arrived in these days.</p>{% endif %}
+          </div>
         </details>
         {% endfor %}
         {% if has_more %}<div class="older">{% if is_all %}<a class="btn" href="/income#periods">Show fewer</a>{% else %}<a class="btn" href="/income?all=yes#periods">Older {% if by_pay %}pay periods{% else %}months{% endif %}</a>{% endif %}</div>{% endif %}
