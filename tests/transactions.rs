@@ -456,7 +456,10 @@ async fn choosing_a_category_in_the_list_offers_a_rule() {
     assert!(part.body.contains("That changes 1 more."));
     // The totals follow the filter that the list has.
     assert!(part.body.contains("<b>$3.00</b>"));
-    jon.headers.pop();
+    // The page of one transaction also sends its form with htmx, but then goes back.
+    jon.headers.push(("hx-boosted".into(), "true".into()));
+    assert_eq!(jon.post(&path, &fields).await.location(), back);
+    jon.headers.truncate(jon.headers.len() - 2);
 
     let rule = [
         ("text", "CORNER MARKET"),

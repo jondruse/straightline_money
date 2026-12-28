@@ -2,7 +2,7 @@
 {% block look %}{{ shell.theme.classes() }}{% endblock %}
 {% block bar_color %}{% if let Some(color) = shell.theme.bar_color() %}<meta name="theme-color" content="{{ color }}">{% else %}{{ super() }}{% endif %}{% endblock %}
 {% block body %}
-<div class="app">
+<div class="app" id="app" hx-boost="true" hx-target="#app">
   <aside class="side">
     <a class="logo-link" href="/plan" aria-label="Straightline, your plan">{% include "_logo.html" %}</a>
     <nav class="nav" aria-label="Main">
@@ -18,7 +18,7 @@
     </nav>
     <div class="side-foot"><button class="who" popovertarget="me" aria-label="{{ shell.me.name }}, your menu"><span class="avatar small av-{{ shell.color() }}" aria-hidden="true">{{ crate::ui::initial(shell.me.name) }}</span><span>{{ shell.me.name }}</span></button></div>
   </aside>
-  <main class="content">
+  <main class="content" tabindex="-1">
     <div class="phone-bar">
       <a class="logo-link" href="/plan" aria-label="Straightline, your plan">{% include "_logo.html" %}</a>
       <span class="phone-links"><a class="square" href="/settings" aria-label="Settings">{{ crate::ui::icon("settings", 20, 1.9) }}</a>

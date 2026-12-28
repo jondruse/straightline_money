@@ -28,6 +28,8 @@ mod transactions;
 
 use std::sync::Arc;
 
+pub use assets::build;
+
 use askama::Template;
 use axum::{
     Extension, Router,
@@ -264,10 +266,11 @@ async fn check_forms(request: Request, next: Next) -> Response {
     let token = auth::csrf_token(&secret);
 
     let mut request = request;
-    if !matches!(
+    let is_form = !matches!(
         *request.method(),
         Method::GET | Method::HEAD | Method::OPTIONS
-    ) {
+    );
+    if is_form {
         let (parts, body) = request.into_parts();
         let limit = if parts.uri.path() == "/import" {
             files::MAX_BYTES + MAX_FORM_BYTES
@@ -299,6 +302,11 @@ async fn check_forms(request: Request, next: Next) -> Response {
     request.extensions_mut().insert(Csrf(token));
 
     let mut response = next.run(request).await;
+    // A page that answers a form directly has no address of its own. The script must know that.
+    if is_form && !response.status().is_redirection() {
+        let yes = HeaderValue::from_static("yes");
+        response.headers_mut().insert("x-form-answer", yes);
+    }
     if is_new {
         set_cookie(&mut response, VISITOR_COOKIE, &secret, None, https);
     }

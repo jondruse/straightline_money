@@ -1,7 +1,7 @@
 mod common;
 
 use axum::http::StatusCode;
-use common::{PASSWORD, Server};
+use common::{PASSWORD, Server, between};
 use straightline::auth;
 
 #[tokio::test]
@@ -297,4 +297,29 @@ async fn the_app_can_be_installed() {
         let number = icon["src"].as_str().unwrap().split_once('?').unwrap().1;
         assert_eq!(home.body.matches(number).count(), 3);
     }
+}
+
+#[tokio::test]
+async fn the_script_can_tell_an_answer_from_a_page() {
+    let server = Server::start().await;
+    let mut jon = server.ready().await;
+    let page = jon.get("/categories").await;
+    assert!(page.body.contains(r##"id="app" hx-boost="true""##));
+    assert!(!page.headers.contains_key("x-form-answer"));
+    // Every page names the same version, so that an open page notices an update.
+    let build = between(&page.body, r#"data-build=""#, "\"").unwrap();
+    assert!(!build.is_empty());
+    let plan = jon.get("/plan").await;
+    assert_eq!(between(&plan.body, r#"data-build=""#, "\""), Some(build));
+
+    // A saved form goes to a page, and a refused form is an answer without an address.
+    let fields = [("name", "Boats")];
+    let saved = jon.submit("/categories", "/categories", &fields).await;
+    assert_eq!(saved.location(), "/categories");
+    assert!(!saved.headers.contains_key("x-form-answer"));
+    let refused = jon.submit("/categories", "/categories", &fields).await;
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(refused.headers.contains_key("x-form-answer"));
+    let stale = jon.post("/categories", &fields).await;
+    assert_eq!(stale.status, StatusCode::FORBIDDEN);
 }

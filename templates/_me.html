@@ -6,5 +6,5 @@
     <fieldset class="modes"><legend class="unseen">Light or dark</legend>{% for (name, words) in [("light", "Light"), ("dark", "Dark"), ("auto", "Auto")] %}<label><input type="radio" name="mode" value="{{ name }}"{% if shell.theme.mode == *name %} checked{% endif %}>{{ words }}</label>{% endfor %}</fieldset>
     <noscript><button class="btn">Save</button></noscript>
   </form>
-  <form method="post" action="/sign-out"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button>{{ crate::ui::icon("sign-out", 20, 1.8) }}<span>Sign out</span></button></form>
+  <form method="post" action="/sign-out" hx-boost="false"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button>{{ crate::ui::icon("sign-out", 20, 1.8) }}<span>Sign out</span></button></form>
 </div>

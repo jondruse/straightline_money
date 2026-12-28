@@ -11,7 +11,7 @@
   <p>{% if has_accounts %}Bills, rent and subscriptions show up here once they have charged you a few times.{% else %}Bills, rent and subscriptions show up here once your transactions are in.{% endif %}</p>
   <div>{% if has_accounts %}<a class="btn" href="/import">Import older history</a>{% else %}<a class="btn pri mid" href="/connect">Connect your banks</a>{% endif %}</div></section>
 {% else %}
-<div class="runway-page" id="recurring" hx-target="#recurring" hx-select="#recurring" hx-swap="outerHTML">
+<div class="runway-page" id="recurring">
   <section class="hero" aria-labelledby="cost">
     <div class="top">
       <div class="lead-number"><h1 id="cost">Recurring, every month</h1>{% if let Some(c) = cost %}<span class="huge">{{ crate::ui::whole(c.a_month) }}</span><span class="under">{{ crate::ui::whole(c.a_year) }} over a year{% if c.left_out > 0 %}. {{ c.left_out }} in another currency not included{% endif %}</span>{% else %}<span class="under">Nothing counts in your plan now</span>{% endif %}</div>

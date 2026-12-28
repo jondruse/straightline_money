@@ -2,7 +2,7 @@
 {% import "_problem.html" as p %}
 {% block title %}Import {{ file.file_name }}{% endblock %}
 {% block main %}
-<form id="review" class="review" method="post" action="/import/{{ file.id }}" hx-target="#review" hx-select="#review" hx-swap="outerHTML">
+<form id="review" class="review" method="post" action="/import/{{ file.id }}">
   <input type="hidden" name="csrf" value="{{ shell.csrf }}">
   <header class="lead">
     {% if columns.is_some() %}<h1>Check the columns</h1><p>We matched them for you. Change any that look wrong.</p>

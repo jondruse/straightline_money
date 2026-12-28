@@ -2,7 +2,7 @@
 {% block title %}Income{% endblock %}
 {% block at_income %} class="on" aria-current="page"{% endblock %}
 {% block tab_more %} aria-current="page"{% endblock %}
-{% macro choose(d, path, label, words) %}<form method="post" action="/income/{{ d.id }}/{{ path }}" hx-post="/income/{{ d.id }}/{{ path }}" hx-target="#income" hx-select="#income" hx-swap="outerHTML"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><input type="hidden" name="back" value="{{ back }}"><button class="btn" aria-label="{{ words }}">{{ label }}</button></form>{% endmacro %}
+{% macro choose(d, path, label, words) %}<form method="post" action="/income/{{ d.id }}/{{ path }}" hx-post="/income/{{ d.id }}/{{ path }}"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><input type="hidden" name="back" value="{{ back }}"><button class="btn" aria-label="{{ words }}">{{ label }}</button></form>{% endmacro %}
 {% macro other(d) %}<div class="look-at"><div class="line-up"><span><a class="nm plain" href="/transactions/{{ d.id }}?back={{ back|urlencode_strict }}">{{ d.payee }}</a><span class="mut">{{ crate::ui::short_day(d.day) }}. {{ d.reason() }}</span></span><span class="mut">{{ d.amount }}</span></div>{% if d.can_count %}<div class="actions">{% call choose(d, "count", "Count it", format!("Count {} as income", d.payee)) %}{% endcall %}</div>{% endif %}</div>{% endmacro %}
 {% block main %}
 {% if !has_accounts %}

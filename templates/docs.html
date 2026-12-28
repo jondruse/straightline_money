@@ -5,7 +5,7 @@
 {% block tab_more %} aria-current="page"{% endblock %}
 {% block main %}
 <header class="page-head"><h1>Docs</h1><span>How Straightline works, how to do things, and what changed</span></header>
-<form class="filters" method="get" action="/docs" role="search" hx-get="/docs" hx-trigger="submit, input delay:200ms from:#q" hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-replace-url="true" hx-sync="this:replace">
+<form class="filters" method="get" action="/docs" role="search" hx-get="/docs" hx-trigger="submit, input delay:200ms from:#q" hx-replace-url="true" hx-sync="this:replace">
   <div class="search">{{ crate::ui::icon("search", 18, 2.0) }}<input class="in" id="q" name="q" type="search" value="{{ q }}" maxlength="100" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off"></div>
   <noscript><button class="btn">Search</button></noscript>
 </form>

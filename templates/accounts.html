@@ -4,7 +4,7 @@
 {% block tab_accounts %} aria-current="page"{% endblock %}
 {% macro check(id, label) %}<form method="post" action="/connections/{{ id }}/sync" data-busy="Checking…"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn">{{ label }}</button></form>{% endmacro %}
 {% macro open() %}<a class="btn" href="{{ simplefin }}" target="_blank" rel="noopener noreferrer">Open SimpleFIN{{ crate::ui::icon("external", 16, 1.9) }}</a>{% endmacro %}
-{% macro saves(id, path) %}method="post" action="/accounts/{{ id }}{{ path }}" hx-post="/accounts/{{ id }}{{ path }}" hx-target="#accounts" hx-select="#accounts" hx-swap="outerHTML"{% endmacro %}
+{% macro saves(id, path) %}method="post" action="/accounts/{{ id }}{{ path }}" hx-post="/accounts/{{ id }}{{ path }}"{% endmacro %}
 {% macro wrong(id, words) %}{% if let Some(words) = words %}<span class="problem" id="{{ id }}-problem">{{ crate::ui::icon("alert", 14, 2.2) }}{{ words }}</span>{% endif %}{% endmacro %}
 {% block main %}
 {% if groups.is_empty() && connections.is_empty() %}

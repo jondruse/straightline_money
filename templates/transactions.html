@@ -7,7 +7,7 @@
 <header class="page-head with-action"><div><h1>Transactions</h1></div>
   <div class="actions"><a class="btn" href="/categories">{{ crate::ui::icon("other", 18, 1.9) }}Categories</a><a class="btn" href="/import">{{ crate::ui::icon("file", 18, 1.9) }}Import</a></div>
 </header>
-<form class="filters" method="get" action="/transactions" role="search" hx-get="/transactions" hx-trigger="change, submit, input delay:300ms from:#q" hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-push-url="true" hx-sync="this:replace">
+<form class="filters" method="get" action="/transactions" role="search" hx-get="/transactions" hx-trigger="change, submit, input delay:300ms from:#q" hx-replace-url="true" hx-sync="this:replace">
   <div class="search">{{ crate::ui::icon("search", 18, 2.0) }}<input class="in" id="q" name="q" type="search" value="{{ filter.q }}" placeholder="Payee or amount" aria-label="Search by payee or amount" autocomplete="off"></div>
   <select class="sel tall" name="account" aria-label="Account"><option value="">All accounts</option>{% for a in accounts %}<option value="{{ a.id }}"{% if a.id.to_string() == filter.account %} selected{% endif %}>{{ a.name }}</option>{% endfor %}</select>
   <select class="sel tall" name="category" aria-label="Category"><option value="">All categories</option>{% call e::options(categories, filter.category) %}{% endcall %}</select>
@@ -22,7 +22,7 @@
       {% else %}<h2>Nothing matches</h2><p>Try fewer words or a longer period.</p><div><a class="btn" href="/transactions">Show everything</a></div>{% endif %}
     </section>
     {% else %}
-    <section class="card entries" aria-label="Transactions" hx-headers='{"X-CSRF-Token": "{{ shell.csrf }}"}' hx-vals='{"back": "{{ back }}"}' hx-target="closest .entry" hx-swap="outerHTML">
+    <section class="card entries" aria-label="Transactions" hx-headers='{"X-CSRF-Token": "{{ shell.csrf }}"}'>
       {% for entry in entries %}
       {% if let Some(heading) = entry.heading %}<h2 class="day">{{ heading }}</h2>{% endif %}
       <div class="entry">{% call e::row(entry.transaction, categories, back) %}{% endcall %}</div>

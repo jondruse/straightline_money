@@ -273,7 +273,8 @@ pub async fn choose(
     {
         categories::add_rule(&app.db, text, category).await?;
     }
-    if !headers.contains_key("hx-request") {
+    // The list asks for one entry. A whole form also comes from htmx, but it needs a page.
+    if !headers.contains_key("hx-request") || headers.contains_key("hx-boosted") {
         return Ok(Redirect::to(&back).into_response());
     }
 

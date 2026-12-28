@@ -10,10 +10,10 @@
 <div class="two" id="sorting">
   <div class="column">
     {% if !unsorted.is_empty() %}
-    <section class="card" aria-labelledby="unsorted" hx-headers='{"X-CSRF-Token": "{{ shell.csrf }}"}' hx-target="#sorting" hx-select="#sorting" hx-swap="outerHTML">
+    <section class="card" aria-labelledby="unsorted" hx-headers='{"X-CSRF-Token": "{{ shell.csrf }}"}'>
       <div class="card-head"><h2 id="unsorted">Payees without a category</h2><span class="help">Choose one, and every match is sorted, now and later.</span></div>
       {% for u in unsorted %}
-      <form class="row" method="post" action="/rules">
+      <form class="row" method="post" action="/rules" data-key="{{ u.text }}">
         <input type="hidden" name="csrf" value="{{ shell.csrf }}"><input type="hidden" name="text" value="{{ u.text }}">
         <a class="row-words" href="/transactions?category=none&amp;q={{ u.text|urlencode_strict }}"><span>{{ u.text }}</span><small>{{ crate::ui::counted(u.count, "transaction") }}</small></a>
         <select class="sel tall" id="unsorted-{{ loop.index0 }}" name="category" aria-label="Category for {{ u.text }}" hx-post="/rules">{% call choices(categories) %}{% endcall %}</select>
@@ -33,7 +33,7 @@
         {% if let Some(text) = rule_problem %}{% call p::problem("rule-problem", text) %}{% endcall %}{% endif %}
       </form>
       {% for r in rules %}
-      <div class="row">
+      <div class="row" data-key="{{ r.id }}">
         <span class="look look-{{ r.look }}">{{ crate::ui::icon(r.look, 18, 2.0) }}</span>
         <span class="row-words"><span>{{ r.text }}</span><small>{{ r.category }}, {{ crate::ui::counted(r.used, "transaction") }}</small></span>
         <form method="post" action="/rules/{{ r.id }}/delete"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="square" aria-label="Delete the rule for {{ r.text }}">{{ crate::ui::icon("close", 18, 2.0) }}</button></form>
@@ -45,7 +45,7 @@
     <section class="card" aria-labelledby="all">
       <div class="card-head"><h2 id="all">All categories</h2></div>
       {% for c in categories %}
-      <details class="category">
+      <details class="category" data-key="{{ c.id }}">
         <summary class="row"><span class="look look-{{ c.look }}">{{ crate::ui::icon(c.look, 18, 2.0) }}</span><span class="row-words"><span>{{ c.name }}</span>{% if c.is_income() %}<small>Counts as income</small>{% endif %}</span><span class="help">Edit</span></summary>
         <div class="category-edit">
           <form method="post" action="/categories/{{ c.id }}/rename"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><input class="in" name="name" type="text" value="{{ c.name }}" aria-label="Name" maxlength="40" required autocomplete="off"><button class="btn mid">Rename</button></form>

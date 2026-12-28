@@ -53,6 +53,9 @@ cargo test
 - **Files:** If the code cannot read a value correctly, it must tell the person. It must not guess, and it must not ignore the value.
 - **Data:** Use only made-up data in the repository and in the tests.
 - **Pages:** Each page must operate without JavaScript. Do not load data from other servers. The security policy prevents inline scripts and inline styles.
+- **Changes in place:** The server always makes a full page. `assets/app.js` compares it with the page on the screen, and changes only the parts that are different. Forms and links in `templates/app.html` get this function without more code. Do not write a different script for one page. Obey [Change pages in place](../decisions/0016-change-pages-in-place.md).
+- **Lists:** If a person can add or remove rows, give each row an `id` or a `data-key` that does not change. Without it, the script can mix two rows.
+- **Scripts:** The elements of a page can change at all times. Listen on `document`, or put the start of the function in `prepare` in `assets/app.js`.
 - **Look:** Use the colors at the start of `assets/app.css`, which have a light and a dark value. Do not put a color directly in a rule. The accent color is only for the logo, the main number, links, focus and charts. It does not change the colors of bills, of cards and loans, or of savings. Examine a changed page in light and in dark, on a wide and on a narrow screen.
 - **Icons:** If you change an icon, increase the number after `?v=` in `templates/base.html` and `assets/app.webmanifest`. Browsers keep old icons for a long time.
 

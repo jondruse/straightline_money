@@ -322,6 +322,12 @@ select.in { appearance: none; padding-right: 36px; background: var(--panel) url(
 .legend span { flex: 1; color: var(--mut); }
 .legend strong { font-weight: 600; }
 .with-action { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.content:focus { outline: 0; }
+/* Straightline did not answer. */
+.lost { position: fixed; inset: auto 16px 24px; z-index: 30; width: fit-content; max-width: 480px; margin-inline: auto; box-shadow: 0 0 0 1px var(--edge), 0 12px 32px rgba(0, 0, 0, .18); background: var(--panel); color: var(--fg); }
+/* An answer that takes a while. */
+body:has(.htmx-request)::before { content: ""; position: fixed; inset: 0 0 auto; z-index: 30; height: 2px; background: var(--a); transform-origin: left; animation: wait 4s .4s ease-out both; }
+@keyframes wait { from { transform: scaleX(0); } to { transform: scaleX(.9); } }
 .note.done { background: var(--good-tint); color: var(--good); font-weight: 500; }
 .empty div { padding-top: 14px; }
 
@@ -883,7 +889,8 @@ legend { padding: 0 0 10px; font-size: 16px; font-weight: 600; }
   .content:has(.plan-bar) { padding-bottom: 164px; }
   .plan-bar { position: fixed; z-index: 1; left: 0; right: 0; bottom: calc(65px + max(8px, env(safe-area-inset-bottom))); display: flex; align-items: center; justify-content: space-between; min-height: 52px; padding: 0 18px; border-top: 1px solid var(--hair); background: var(--bg); }
   .plan-bar b { font-size: 26px; font-weight: 600; letter-spacing: -.03em; color: var(--a); }
-  .content.at-top .plan-bar { display: none; }
+  .at-top .plan-bar { display: none; }
+  .lost { bottom: 136px; }
   .beside, .periods { width: 100%; }
   .periods .btn { flex: 1 1 0; min-width: 0; padding: 0 8px 0 4px; gap: 4px; }
   .periods .after { padding: 0 4px 0 8px; }

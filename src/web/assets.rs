@@ -32,6 +32,16 @@ assets! {
     "fonts/geist-mono.woff2" "font/woff2",
 }
 
+/// Changes with the styles and the script, so that an open page notices an update.
+pub fn build() -> String {
+    static BUILD: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let files = ["app.css", "app.js", "htmx.min.js"].into_iter();
+        let sums = files.filter_map(find).map(|(_, bytes)| checksum(bytes));
+        format!("{:x}", sums.fold(0, |all, sum| all ^ sum))
+    });
+    BUILD.clone()
+}
+
 pub async fn serve(Path(path): Path<String>, request: HeaderMap) -> Response {
     let Some((kind, bytes)) = find(&path) else {
         return StatusCode::NOT_FOUND.into_response();
